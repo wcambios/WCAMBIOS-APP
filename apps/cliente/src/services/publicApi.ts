@@ -1,6 +1,6 @@
 import type { CountryCode, OperationMode, QuoteResult } from '@wcambios/domain';
 
-const API_BASE = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
+const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
 export interface PublicCountryMeta {
   code: CountryCode;

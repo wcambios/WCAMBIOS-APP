@@ -14,7 +14,7 @@ import type {
   SettingsPayload,
 } from '../types/admin.ts';
 
-export const API_BASE = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
+export const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 const TOKEN_KEY = 'wcambios_admin_jwt';
 
 export function getStoredToken(): string {
