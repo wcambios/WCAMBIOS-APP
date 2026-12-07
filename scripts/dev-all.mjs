@@ -49,7 +49,7 @@ for (const svc of SERVICES) {
 const lanIp = getLanIPv4();
 console.log(`\n=== WCAMBIOS 2.0 Dev Servers (Wi-Fi IP: ${lanIp}) ===`);
 console.log(`Admin   (Laptop): http://localhost:5174  |  Móvil: http://${lanIp}:5174`);
-console.log(`Cliente (Laptop): http://localhost:5173  |  Móvil: http://${lanIp}:5173`);
+console.log(`Cliente (Laptop): http://localhost:5175  |  Móvil: http://${lanIp}:5175`);
 console.log(`API Worker      : http://127.0.0.1:8787\n`);
 
 function shutdown() {
