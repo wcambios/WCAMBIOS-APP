@@ -1,0 +1,91 @@
+import type { CountryCode } from '@wcambios/domain';
+import { getAllReferenceDollars, getAllRoutes } from '../repositories/rates.repo.ts';
+import { getSystemStates, setSystemState } from '../repositories/history.repo.ts';
+import { getPublicSnapshot, putPublicSnapshot } from '../repositories/kv-cache.repo.ts';
+import type { AppBindings, PublicRatesSnapshot } from '../types.ts';
+import { refreshReferenceDollars } from './dollar-feeds.service.ts';
+
+export async function buildAndStorePublicSnapshot(db: D1Database, kv: KVNamespace): Promise<PublicRatesSnapshot> {
+  const [routes, dollars, states] = await Promise.all([
+    getAllRoutes(db),
+    getAllReferenceDollars(db),
+    getSystemStates(db),
+  ]);
+
+  const dollarMap = new Map(dollars.map((d) => [d.country_code, d]));
+  const snapshotRoutes: PublicRatesSnapshot['routes'] = {};
+
+  for (const route of routes) {
+    const rate = route.published_rate ?? route.draft_rate;
+    if (route.is_published !== 1 || !rate || rate <= 0) continue;
+
+    const refDollar = dollarMap.get(route.dest_code);
+
+    snapshotRoutes[route.id] = {
+      originCode: route.origin_code,
+      destCode: route.dest_code,
+      rate,
+      parallelDollar: refDollar?.parallel_rate ?? 1,
+      officialDollar: refDollar?.official_rate ?? 1,
+      minAmountLabel: route.min_amount_label,
+      rateUnitLabel: route.rate_unit_label,
+    };
+  }
+
+  const publishedAt = Number(states.last_published_at) || Date.now();
+  const snapshot: PublicRatesSnapshot = {
+    publishedAt,
+    routes: snapshotRoutes,
+  };
+
+  await putPublicSnapshot(kv, snapshot);
+  return snapshot;
+}
+
+export async function ensurePublicSnapshot(env: AppBindings): Promise<PublicRatesSnapshot> {
+  const cached = await getPublicSnapshot(env.KV);
+  if (cached && Object.keys(cached.routes).length > 0) {
+    return cached;
+  }
+  return buildAndStorePublicSnapshot(env.DB, env.KV);
+}
+
+export async function publishRatesToProduction(
+  env: AppBindings,
+  options?: { originCode?: CountryCode; refreshFeeds?: boolean },
+): Promise<PublicRatesSnapshot> {
+  const now = Date.now();
+  const originFilter = options?.originCode;
+
+  if (options?.refreshFeeds !== false) {
+    await refreshReferenceDollars(env.DB);
+  }
+
+  if (originFilter) {
+    await env.DB
+      .prepare(
+        `UPDATE exchange_routes
+         SET published_rate = COALESCE(draft_rate, published_rate),
+             is_published = 1,
+             published_at = ?,
+             updated_at = ?
+         WHERE origin_code = ? AND dest_code != 'ES' AND draft_rate IS NOT NULL`,
+      )
+      .bind(now, now, originFilter)
+      .run();
+  } else {
+    await env.DB
+      .prepare(
+        `UPDATE exchange_routes
+         SET published_rate = COALESCE(draft_rate, published_rate),
+             published_at = ?,
+             updated_at = ?
+         WHERE draft_rate IS NOT NULL`,
+      )
+      .bind(now, now)
+      .run();
+  }
+
+  await setSystemState(env.DB, 'last_published_at', String(now), now);
+  return buildAndStorePublicSnapshot(env.DB, env.KV);
+}
