@@ -10,5 +10,8 @@
     "test": "npm run test -w @wcambios/domain",
     "typecheck": "npm run typecheck -w @wcambios/domain; npm run typecheck -w @wcambios/ui; npm run typecheck -w @wcambios/api; npm run typecheck -w @wcambios/cliente; npm run typecheck -w @wcambios/admin",
     "build": "npm run build -w @wcambios/cliente; npm run build -w @wcambios/admin"
+  },
+  "devDependencies": {
+    "sharp": "^0.35.6"
   }
 }
