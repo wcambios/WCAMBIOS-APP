@@ -1,0 +1,157 @@
+export type CountryCode = 'CL' | 'VE' | 'CO' | 'PE' | 'AR' | 'EC' | 'US' | 'PA' | 'ES';
+export type CalcRegime = 'VE_DUAL' | 'STANDARD_FIAT' | 'USD_INVERTED';
+export type OperationMode = 'SEND_ORIGIN' | 'RECEIVE_USD' | 'RECEIVE_DEST';
+
+export interface CountryMetadata {
+  code: CountryCode;
+  name: string;
+  currencyCode: string;
+  displayCurrencyCode: string;
+  currencyLabel: string;
+  flag: string;
+  calcRegime: CalcRegime;
+  operationalBanks: string;
+  ceilToIntegerOnPay: boolean;
+  invertedRoundUpDecimals: 0 | 3;
+}
+
+export const COUNTRIES: Record<CountryCode, CountryMetadata> = {
+  CL: {
+    code: 'CL',
+    name: 'CHILE',
+    currencyCode: 'CLP',
+    displayCurrencyCode: 'CLP',
+    currencyLabel: 'Pesos Chilenos',
+    flag: '🇨🇱',
+    calcRegime: 'STANDARD_FIAT',
+    operationalBanks: 'Recibes por Estado, Santander, BCI, Falabella, Banco de Chile y todos los bancos.',
+    ceilToIntegerOnPay: true,
+    invertedRoundUpDecimals: 0,
+  },
+  VE: {
+    code: 'VE',
+    name: 'VENEZUELA',
+    currencyCode: 'VES',
+    displayCurrencyCode: 'BS',
+    currencyLabel: 'Bolívares',
+    flag: '🇻🇪',
+    calcRegime: 'VE_DUAL',
+    operationalBanks: 'Recibes por Banesco, Venezuela, Mercantil, Provincial, Pago Móvil y todos los bancos.',
+    ceilToIntegerOnPay: false,
+    invertedRoundUpDecimals: 0,
+  },
+  CO: {
+    code: 'CO',
+    name: 'COLOMBIA',
+    currencyCode: 'COP',
+    displayCurrencyCode: 'COP',
+    currencyLabel: 'Pesos Colombianos',
+    flag: '🇨🇴',
+    calcRegime: 'STANDARD_FIAT',
+    operationalBanks: 'Recibes por Bancolombia y Nequi.',
+    ceilToIntegerOnPay: true,
+    invertedRoundUpDecimals: 0,
+  },
+  PE: {
+    code: 'PE',
+    name: 'PERU',
+    currencyCode: 'PEN',
+    displayCurrencyCode: 'SOL',
+    currencyLabel: 'Soles',
+    flag: '🇵🇪',
+    calcRegime: 'STANDARD_FIAT',
+    operationalBanks: 'Recibes por BCP, Yape y Plin.',
+    ceilToIntegerOnPay: false,
+    invertedRoundUpDecimals: 3,
+  },
+  AR: {
+    code: 'AR',
+    name: 'ARGENTINA',
+    currencyCode: 'ARS',
+    displayCurrencyCode: 'ARS',
+    currencyLabel: 'Pesos Argentinos',
+    flag: '🇦🇷',
+    calcRegime: 'STANDARD_FIAT',
+    operationalBanks: 'Recibes por Brubank, Santander, BBVA, Banco Nacional y todos los bancos.',
+    ceilToIntegerOnPay: true,
+    invertedRoundUpDecimals: 0,
+  },
+  EC: {
+    code: 'EC',
+    name: 'ECUADOR',
+    currencyCode: 'USD',
+    displayCurrencyCode: 'USD',
+    currencyLabel: 'Dólares',
+    flag: '🇪🇨',
+    calcRegime: 'USD_INVERTED',
+    operationalBanks: 'Recibes por Pichincha y Guayaquil.',
+    ceilToIntegerOnPay: false,
+    invertedRoundUpDecimals: 3,
+  },
+  US: {
+    code: 'US',
+    name: 'EEUU',
+    currencyCode: 'USD',
+    displayCurrencyCode: 'USD',
+    currencyLabel: 'Dólares',
+    flag: '🇺🇸',
+    calcRegime: 'USD_INVERTED',
+    operationalBanks: 'Recibes por Zelle.',
+    ceilToIntegerOnPay: false,
+    invertedRoundUpDecimals: 3,
+  },
+  PA: {
+    code: 'PA',
+    name: 'PANAMA',
+    currencyCode: 'PAB',
+    displayCurrencyCode: 'PAB',
+    currencyLabel: 'PAB',
+    flag: '🇵🇦',
+    calcRegime: 'USD_INVERTED',
+    operationalBanks: 'Recibes por Banesco Panamá, General, Scotiabank.',
+    ceilToIntegerOnPay: false,
+    invertedRoundUpDecimals: 3,
+  },
+  ES: {
+    code: 'ES',
+    name: 'ESPAÑA',
+    currencyCode: 'EUR',
+    displayCurrencyCode: 'EUR',
+    currencyLabel: 'Euros',
+    flag: '🇪🇸',
+    calcRegime: 'USD_INVERTED',
+    operationalBanks: 'Transferencia SEPA / Bizum.',
+    ceilToIntegerOnPay: false,
+    invertedRoundUpDecimals: 3,
+  },
+};
+
+export const CALCULATOR_ORIGINS: CountryCode[] = ['CL', 'VE', 'CO', 'PE', 'US'];
+export const CALCULATOR_DESTINATIONS: CountryCode[] = ['CL', 'VE', 'CO', 'PE', 'AR', 'EC', 'US', 'PA'];
+export const MATRIX_ORIGINS: CountryCode[] = ['CL', 'VE', 'CO', 'PE', 'AR', 'US'];
+
+export const COUNTRY_NAME_TO_CODE: Record<string, CountryCode> = Object.values(COUNTRIES).reduce(
+  (acc, c) => {
+    acc[c.name] = c.code;
+    return acc;
+  },
+  {} as Record<string, CountryCode>,
+);
+
+export function getAvailableOperations(originCode: CountryCode, destCode: CountryCode): { mode: OperationMode; label: string }[] {
+  const origin = COUNTRIES[originCode];
+  const dest = COUNTRIES[destCode];
+  if (!origin || !dest) return [];
+
+  if (dest.calcRegime === 'USD_INVERTED') {
+    return [
+      { mode: 'SEND_ORIGIN', label: `Enviar ${origin.currencyLabel}` },
+      { mode: 'RECEIVE_USD', label: 'Recibir Dólares' },
+    ];
+  }
+  return [
+    { mode: 'SEND_ORIGIN', label: `Enviar ${origin.currencyLabel}` },
+    { mode: 'RECEIVE_USD', label: `Recibir Dólares (Recibes su equivalente en ${dest.currencyLabel})` },
+    { mode: 'RECEIVE_DEST', label: `Recibir ${dest.currencyLabel}` },
+  ];
+}

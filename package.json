@@ -1,0 +1,14 @@
+{
+  "name": "wcambios-app",
+  "version": "2.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "npm run test -w @wcambios/domain",
+    "typecheck": "npm run typecheck -w @wcambios/domain; npm run typecheck -w @wcambios/ui; npm run typecheck -w @wcambios/api; npm run typecheck -w @wcambios/cliente; npm run typecheck -w @wcambios/admin",
+    "build": "npm run build -w @wcambios/cliente; npm run build -w @wcambios/admin"
+  }
+}
