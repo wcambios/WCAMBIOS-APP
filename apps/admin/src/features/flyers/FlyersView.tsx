@@ -1,6 +1,7 @@
 import { Button, Spinner, useToast } from '@wcambios/ui';
-import { Download, Image as ImageIcon, Share2, Sparkles } from 'lucide-react';
+import { Download, Image as ImageIcon, LockKeyhole, Share2, Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { PinModal } from '../../components/PinModal.tsx';
 import { API_BASE, adminApi } from '../../services/adminApi.ts';
 import type { FlyersPayloadData } from '../../types/admin.ts';
 import { generateAllSixFlyers, type GeneratedFlyerItem } from './canvasFlyerRenderer.ts';
@@ -19,6 +20,8 @@ export function FlyersView() {
   const [payload, setPayload] = useState<FlyersPayloadData | null>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [pinOpen, setPinOpen] = useState(false);
+  const [pinBusy, setPinBusy] = useState(false);
   const [localFlyers, setLocalFlyers] = useState<Record<string, GeneratedFlyerItem>>({});
 
   const loadData = async () => {
@@ -109,10 +112,14 @@ export function FlyersView() {
             <p className="text-xs text-muted">
               {payload ? `${payload.title} · ${payload.dateLabel}` : '6 diseños cuadrados 1080×1080 en Montserrat'}
             </p>
+            <p className="mt-0.5 text-[11px] text-muted">
+              Renderiza los 6 PNGs con las tasas publicadas actuales y los guarda en KV (requiere PIN general).
+            </p>
           </div>
-          <Button onClick={() => void handleGenerateAndUploadAll()} disabled={generating || loading}>
+          <Button onClick={() => setPinOpen(true)} disabled={generating || loading}>
             <Sparkles className="h-4 w-4" />
-            {generating ? 'Renderizando 6 PNGs...' : 'Generar y Guardar las 6 Publicidades'}
+            <LockKeyhole className="h-3.5 w-3.5 opacity-80" />
+            {generating ? 'Renderizando 6 PNGs...' : 'Generar y Guardar 6 PNGs'}
           </Button>
         </div>
       </section>
@@ -169,6 +176,26 @@ export function FlyersView() {
           })}
         </div>
       )}
+
+      <PinModal
+        open={pinOpen}
+        onClose={() => setPinOpen(false)}
+        loading={pinBusy || generating}
+        title="Autorizar Publicidades"
+        description="Ingresa el PIN general de 6 dígitos para generar y guardar las 6 imágenes PNG."
+        onConfirm={async (pin) => {
+          setPinBusy(true);
+          try {
+            await adminApi.verifyPin(pin);
+            setPinOpen(false);
+            await handleGenerateAndUploadAll();
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : 'PIN incorrecto', 'error');
+          } finally {
+            setPinBusy(false);
+          }
+        }}
+      />
     </div>
   );
 }

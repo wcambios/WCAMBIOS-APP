@@ -33,8 +33,13 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
 
   const isMoreActive = tab === 'daily-rates' || tab === 'settings' || tab === 'trading';
 
+  const selectTab = (nextTab: AdminTab) => {
+    setTab(nextTab);
+    window.scrollTo({ top: 0 });
+  };
+
   return (
-    <div className="min-h-dvh bg-app pb-24 text-primary">
+    <div className="min-h-dvh bg-app pb-28 text-primary">
       <AppHeader
         title="WCAMBIOS Admin"
         subtitle={lastPublishedAt ? `Publicado: ${formatDateTimeCL(lastPublishedAt)}` : 'Panel Operativo 2.0'}
@@ -84,7 +89,7 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
         )}
       </main>
 
-      <nav className="fixed right-0 bottom-0 left-0 z-30 border-t border-subtle bg-card/95 backdrop-blur-md">
+      <nav className="fixed right-0 bottom-0 left-0 z-40 border-t border-subtle bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
         <div className="mx-auto grid max-w-4xl grid-cols-5 px-1 py-1.5">
           {[
             { id: 'calculator' as const, label: 'Cotizar', icon: Calculator },
@@ -98,7 +103,7 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setTab(item.id)}
+                onClick={() => selectTab(item.id)}
                 className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-bold transition ${
                   active ? 'text-accent' : 'text-muted hover:text-primary'
                 }`}
@@ -134,7 +139,7 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
                 key={item.id}
                 type="button"
                 onClick={() => {
-                  setTab(item.id);
+                  selectTab(item.id);
                   setMoreOpen(false);
                 }}
                 className="flex min-h-[54px] w-full items-center gap-3 rounded-xl border border-subtle bg-card-elevated/60 px-3.5 py-2.5 text-left transition hover:border-emerald-500/40"

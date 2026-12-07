@@ -178,7 +178,7 @@ function ClienteCalculatorView() {
   };
 
   return (
-    <div className="min-h-dvh bg-app text-primary">
+    <div className="min-h-dvh bg-app pb-10 text-primary">
       <AppHeader
         title="WCAMBIOS"
         subtitle={meta ? `Actualizado: ${formatDateTimeCL(meta.publishedAt)}` : 'Cotizador de Remesas'}

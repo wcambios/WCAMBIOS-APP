@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 interface ModalProps {
   open: boolean;
@@ -9,21 +10,34 @@ interface ModalProps {
   maxWidthClass?: string;
 }
 
+let openModalCount = 0;
+
 export function Modal({ open, onClose, title, children, maxWidthClass = 'max-w-lg' }: ModalProps) {
   useEffect(() => {
     if (!open) return;
+
+    openModalCount += 1;
+    document.body.style.overflow = 'hidden';
+
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      openModalCount = Math.max(0, openModalCount - 1);
+      if (openModalCount === 0) {
+        document.body.style.overflow = '';
+      }
+    };
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -41,8 +55,9 @@ export function Modal({ open, onClose, title, children, maxWidthClass = 'max-w-l
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="max-h-[calc(90dvh-64px)] overflow-y-auto p-4">{children}</div>
+        <div className="max-h-[calc(90dvh-64px)] overflow-y-auto overscroll-contain p-4 pb-6">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -1,6 +1,6 @@
-import { MATRIX_ORIGINS, formatDateTimeCL, type CountryCode } from '@wcambios/domain';
+import { CALCULATOR_DESTINATIONS, formatDateTimeCL, type CountryCode } from '@wcambios/domain';
 import { Button, useToast } from '@wcambios/ui';
-import { Activity, DollarSign, Eraser, History, RefreshCw, Send } from 'lucide-react';
+import { Activity, DollarSign, Eraser, History, LockKeyhole, RefreshCw, Send } from 'lucide-react';
 import { useState } from 'react';
 import { PinModal } from '../../components/PinModal.tsx';
 import { useAdminData } from '../../context/AdminDataContext.tsx';
@@ -63,6 +63,7 @@ export function UpdaterView() {
           <button
             type="button"
             onClick={() => setUnstableOpen(true)}
+            title="Activa sincronización y publicación automática cada 5-30 min (con PIN)"
             className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold ${
               unstable.active
                 ? 'border-amber-500/50 bg-amber-500/15 text-amber-400'
@@ -70,37 +71,65 @@ export function UpdaterView() {
             }`}
           >
             <Activity className="h-4 w-4" />
-            {unstable.active ? `Inestable ON (${unstable.intervalMinutes}m)` : 'Tasas Inestables'}
+            <span>{unstable.active ? `Inestable ON (${unstable.intervalMinutes}m)` : 'Tasas Inestables'}</span>
+            <LockKeyhole className="h-3 w-3 opacity-75" />
           </button>
         </div>
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Button variant="secondary" onClick={() => setPinAction('sync')} className="text-xs">
+          <Button
+            variant="secondary"
+            onClick={() => setPinAction('sync')}
+            title="Consulta Binance P2P para todos los países y recalcula borradores (con PIN)"
+            className="text-xs"
+          >
             <RefreshCw className="h-4 w-4 text-emerald-400" />
-            Sync Binance
+            <span>Sync Binance</span>
+            <LockKeyhole className="h-3 w-3 opacity-70" />
           </Button>
-          <Button variant="secondary" onClick={() => setHistoryOpen(true)} className="text-xs">
+          <Button
+            variant="secondary"
+            onClick={() => setHistoryOpen(true)}
+            title="Muestra variación e outliers del último Sync Binance P2P"
+            className="text-xs"
+          >
             <History className="h-4 w-4 text-sky-400" />
             Historial P2P
           </Button>
-          <Button variant="secondary" onClick={() => setUsdtOpen(true)} className="text-xs">
+          <Button
+            variant="secondary"
+            onClick={() => setUsdtOpen(true)}
+            title="Edita precios Compra/Venta USDT, spread y envío mínimo base"
+            className="text-xs"
+          >
             <DollarSign className="h-4 w-4 text-amber-400" />
             Precios USDT
           </Button>
-          <Button variant="secondary" onClick={() => setPinAction('clearManual')} className="text-xs">
+          <Button
+            variant="secondary"
+            onClick={() => setPinAction('clearManual')}
+            title="Borra todas las tasas manuales y deja los cálculos automáticos (con PIN)"
+            className="text-xs"
+          >
             <Eraser className="h-4 w-4 text-rose-400" />
-            Limpiar Manual
+            <span>Limpiar Manual</span>
+            <LockKeyhole className="h-3 w-3 opacity-70" />
           </Button>
         </div>
 
-        <Button onClick={() => setPinAction('publish')} className="w-full">
+        <Button
+          onClick={() => setPinAction('publish')}
+          title="Publica borradores a producción en KV para Cliente y Admin (con PIN)"
+          className="w-full"
+        >
           <Send className="h-4 w-4" />
-          Publicar Matriz Completa a Calculadora (Cliente + Admin)
+          <span>Publicar Matriz Completa a Calculadora (Cliente + Admin)</span>
+          <LockKeyhole className="h-3.5 w-3.5 opacity-80" />
         </Button>
       </section>
 
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {MATRIX_ORIGINS.map((code) => {
+        {CALCULATOR_DESTINATIONS.map((code) => {
           const c = countries.find((row) => row.code === code);
           const count = routes.filter((r) => r.origin_code === code && r.dest_code !== 'ES').length;
           return (
