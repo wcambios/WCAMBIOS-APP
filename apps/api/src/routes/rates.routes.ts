@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import {
+  CALCULATOR_ORIGINS,
   CountryCodeSchema,
   MatrixUpdatePayloadSchema,
   PinBodySchema,
@@ -34,10 +35,14 @@ ratesRoutes.get('/calculator-state', async (c) => {
     routes,
     referenceDollars: dollars,
     lastPublishedAt: Number(states.last_published_at) || 0,
+    lastP2PSyncAt: states.last_p2p_sync_at || '',
+    lastFlyersAt: Number(states.last_flyers_at) || 0,
     unstable: {
       active: states.unstable_active === 'true',
       intervalMinutes: Number(states.unstable_interval_min) || 15,
       lastRun: Number(states.unstable_last_run) || 0,
+      activatedAt: Number(states.unstable_activated_at) || 0,
+      deactivatedAt: Number(states.unstable_deactivated_at) || 0,
     },
   });
 });
@@ -67,6 +72,9 @@ ratesRoutes.put('/updater/matrix/:originCode', async (c) => {
 
   const { generalProfitPct, routes: routeInputs, publishToCalculator, pin } = parsed.data;
   if (publishToCalculator) {
+    if (!CALCULATOR_ORIGINS.includes(originCode)) {
+      return c.json({ error: 'Este país origen no se publica en la calculadora pública' }, 400);
+    }
     const ok = pin ? await verifyCountryCalculatorPin(c.env, originCode, pin) : false;
     if (!ok) {
       return c.json({ error: 'PIN operativo incorrecto para enviar a calculadora' }, 403);

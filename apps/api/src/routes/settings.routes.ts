@@ -10,9 +10,11 @@ import { requireAdminAuth } from '../middlewares/master-auth.ts';
 import {
   getAllCountries,
   getAllReferenceDollars,
+  getAllRoutes,
   getFlyerCountryNotes,
   getMobileRecharges,
 } from '../repositories/rates.repo.ts';
+import { recalculateRoutesFromD1 } from '../services/binance-p2p.service.ts';
 import { refreshReferenceDollars } from '../services/dollar-feeds.service.ts';
 import { buildAndStorePublicSnapshot } from '../services/rates-publisher.service.ts';
 import type { AppBindings } from '../types.ts';
@@ -48,12 +50,13 @@ settingsRoutes.put('/dollars', async (c) => {
   await c.env.DB
     .prepare(
       `UPDATE reference_dollars
-       SET parallel_rate = ?, official_rate = ?, manual_override = ?, updated_at = ?
+       SET parallel_rate = ?, official_rate = ?, euro_rate = COALESCE(?, euro_rate), manual_override = ?, updated_at = ?
        WHERE country_code = ?`,
     )
     .bind(
       parsed.data.parallelRate,
       parsed.data.officialRate,
+      parsed.data.euroRate ?? null,
       parsed.data.manualOverride ? 1 : 0,
       now,
       parsed.data.countryCode,
@@ -98,14 +101,15 @@ settingsRoutes.put('/p2p-filters', async (c) => {
     c.env.DB
       .prepare(
         `UPDATE countries
-         SET p2p_pages = ?, p2p_pay_types = ?, p2p_decimals = ?, p2p_sigma = ?, updated_at = ?
+         SET min_send_amount = ?, p2p_pages = ?, p2p_pay_types = ?, p2p_decimals = ?, p2p_sigma = ?, updated_at = ?
          WHERE code = ?`,
       )
-      .bind(f.p2pPages, f.p2pPayTypes, f.p2pDecimals, f.p2pSigma, now, f.code),
+      .bind(f.minSendAmount, f.p2pPages, f.p2pPayTypes, f.p2pDecimals, f.p2pSigma, now, f.code),
   );
   await c.env.DB.batch(statements);
-  const countries = await getAllCountries(c.env.DB);
-  return c.json({ ok: true, countries });
+  await recalculateRoutesFromD1(c.env.DB, now);
+  const [countries, routes] = await Promise.all([getAllCountries(c.env.DB), getAllRoutes(c.env.DB)]);
+  return c.json({ ok: true, countries, routes });
 });
 
 const FlyerNotesSchema = z.object({

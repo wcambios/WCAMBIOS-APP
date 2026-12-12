@@ -8,7 +8,7 @@ import { getAllCountries, getAllRoutes } from '../repositories/rates.repo.ts';
 import { getSystemStates, setSystemState } from '../repositories/history.repo.ts';
 import type { CountryRow } from '../types.ts';
 
-const BINANCE_P2P_URL = 'https://p2p.binance.com/bapi/c2c/v2/friendly/c2c/portal/search';
+const BINANCE_P2P_URL = 'https://p2p.binance.com/bapi/c2c/v2/friendly/c2c/adv/search';
 const VES_TOP5_PAY_TYPES = ['BANK', 'Banesco', 'Provincial', 'Mercantil'];
 
 interface BinanceSearchAdv {
@@ -16,15 +16,68 @@ interface BinanceSearchAdv {
     price?: string;
     surplusAmount?: string;
     tradableQuantity?: string;
+    minSingleTransAmount?: string;
+    maxSingleTransAmount?: string;
   };
 }
 
 interface BinanceSearchResponse {
+  code?: string;
+  message?: string;
   data?: BinanceSearchAdv[];
 }
 
+export interface P2PSyncFailure {
+  code: CountryCode;
+  name: string;
+  side: 'BUY' | 'SELL';
+  found: number;
+  required: number;
+  reason: string;
+}
+
+export class BinanceP2PSyncIncompleteError extends Error {
+  public readonly failures: P2PSyncFailure[];
+
+  constructor(failures: P2PSyncFailure[]) {
+    const summary = failures
+      .map((f) => `${f.name} ${f.side} (${f.found}/${f.required}: ${f.reason})`)
+      .join('; ');
+    super(`Sincronización Binance P2P cancelada (muestra incompleta): ${summary}. No se guardaron precios ni historial; repite la corrida.`);
+    this.name = 'BinanceP2PSyncIncompleteError';
+    this.failures = failures;
+  }
+}
+
+export interface SyncBinanceOptions {
+  interCountryDelayMs?: number;
+  retryBaseDelayMs?: number;
+  fetchFn?: typeof fetch;
+}
+
+class NonRetryableBinanceError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'NonRetryableBinanceError';
+  }
+}
+
+function isNonRetryableFetchError(err: unknown): boolean {
+  if (err instanceof NonRetryableBinanceError) return true;
+  if (err instanceof TypeError && /illegal invocation/i.test(err.message)) return true;
+  return false;
+}
+
+const REQUIRED_ADS_PER_SIDE = 10;
+const MAX_PAGE_RETRIES = 3;
+
+function sleep(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function getBinanceFiat(country: CountryRow): string {
-  if (country.code === 'PA') return 'USD';
+  // Respetar siempre la moneda configurada en D1 / BD BINANCE (incluyendo PAB para Panamá)
   return country.currency_code;
 }
 
@@ -48,56 +101,116 @@ async function fetchBinancePagePrices(
   payTypes: string[],
   page: number,
   minSendAmount: number,
-): Promise<number[]> {
-  try {
-    const res = await fetch(BINANCE_P2P_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'User-Agent': 'Mozilla/5.0 (compatible; WCAMBIOS/2.0)',
-      },
-      body: JSON.stringify({
-        asset: 'USDT',
-        fiat,
-        merchantCheck: false,
-        page,
-        payTypes,
-        publisherType: null,
-        rows: 20,
-        tradeType,
-      }),
-    });
-    if (!res.ok) return [];
-    const json = (await res.json()) as BinanceSearchResponse;
-    const prices: number[] = [];
-    for (const item of json.data || []) {
-      const price = Number(item.adv?.price);
-      const qty = Number(item.adv?.surplusAmount ?? item.adv?.tradableQuantity ?? 0);
-      if (!Number.isFinite(price) || price <= 0) continue;
-      if (qty > 0 && minSendAmount > 0 && qty * price < minSendAmount) continue;
-      prices.push(price);
+  opts: Required<SyncBinanceOptions>,
+): Promise<{ prices: number[]; rawCount: number }> {
+  const payload = {
+    asset: 'USDT',
+    fiat,
+    page,
+    rows: 20,
+    payTypes,
+    tradeType,
+    status: 'ONLINE',
+    ...(minSendAmount > 0 ? { transAmount: String(minSendAmount) } : {}),
+  };
+
+  // Desacoplar la función fetch para evitar vincular `this = opts` en WebIDL (workerd)
+  const doFetch = opts.fetchFn;
+  let lastError = 'Sin respuesta';
+  for (let attempt = 0; attempt <= MAX_PAGE_RETRIES; attempt += 1) {
+    try {
+      const res = await doFetch(BINANCE_P2P_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'User-Agent': 'Mozilla/5.0 (compatible; WCAMBIOS/2.0)',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (res.status === 429 || res.status >= 500) {
+        lastError = `HTTP ${res.status}`;
+        if (attempt < MAX_PAGE_RETRIES) {
+          await sleep(opts.retryBaseDelayMs * (attempt + 1));
+          continue;
+        }
+        throw new Error(lastError);
+      }
+
+      if (!res.ok) {
+        throw new NonRetryableBinanceError(`HTTP ${res.status}`);
+      }
+
+      const json = (await res.json()) as BinanceSearchResponse;
+      if (json.code === '000003') {
+        lastError = 'Binance rate limit (000003)';
+        if (attempt < MAX_PAGE_RETRIES) {
+          await sleep(opts.retryBaseDelayMs * (attempt + 1));
+          continue;
+        }
+        throw new Error(lastError);
+      }
+
+      const rawItems = json.data || [];
+      const prices: number[] = [];
+      for (const item of rawItems) {
+        const price = Number(item.adv?.price);
+        const qtyRaw = item.adv?.surplusAmount ?? item.adv?.tradableQuantity;
+        const qty = qtyRaw !== undefined ? Number(qtyRaw) : Number.NaN;
+        const minSingle = Number(item.adv?.minSingleTransAmount ?? 0);
+        const maxSingle = Number(item.adv?.maxSingleTransAmount ?? 0);
+        if (!Number.isFinite(price) || price <= 0) continue;
+        if (minSendAmount > 0) {
+          if (Number.isFinite(minSingle) && minSingle > 0 && minSendAmount < minSingle) continue;
+          if (Number.isFinite(maxSingle) && maxSingle > 0 && minSendAmount > maxSingle) continue;
+          const equivalentUsd = Number((minSendAmount / price).toFixed(2));
+          if (Number.isFinite(qty) && equivalentUsd > qty) continue;
+        }
+        prices.push(price);
+      }
+      return { prices, rawCount: rawItems.length };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : 'Error de red';
+      if (isNonRetryableFetchError(err)) {
+        throw err;
+      }
+      if (attempt < MAX_PAGE_RETRIES) {
+        await sleep(opts.retryBaseDelayMs * (attempt + 1));
+        continue;
+      }
     }
-    return prices;
-  } catch {
-    return [];
   }
+  throw new Error(lastError);
 }
 
-async function fetchCountrySidePrices(country: CountryRow, tradeType: 'BUY' | 'SELL'): Promise<number[]> {
+async function fetchCountrySidePrices(
+  country: CountryRow,
+  tradeType: 'BUY' | 'SELL',
+  opts: Required<SyncBinanceOptions>,
+): Promise<number[]> {
   const fiat = getBinanceFiat(country);
   const payTypes = country.p2p_pay_types
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
 
-  // Page 1 fetched first; fetch page 2 only if fewer than 12 valid ads (keeps total subrequests within Worker limits).
-  const page1 = await fetchBinancePagePrices(fiat, tradeType, payTypes, 1, country.min_send_amount);
-  if (page1.length >= 12 || country.p2p_pages <= 1) {
-    return page1;
+  // Corte inmediato si página 1 ya reúne 10 válidos; si faltan, usa p2p_pages como respaldo completo
+  const maxPages = Math.max(1, country.p2p_pages);
+  const collected: number[] = [];
+  for (let page = 1; page <= maxPages; page += 1) {
+    const { prices, rawCount } = await fetchBinancePagePrices(
+      fiat,
+      tradeType,
+      payTypes,
+      page,
+      country.min_send_amount,
+      opts,
+    );
+    collected.push(...prices);
+    if (collected.length >= REQUIRED_ADS_PER_SIDE || rawCount === 0) break;
   }
-  const page2 = await fetchBinancePagePrices(fiat, tradeType, payTypes, 2, country.min_send_amount);
-  return [...page1, ...page2];
+  return collected.slice(0, REQUIRED_ADS_PER_SIDE);
 }
 
 export async function fetchVesTop5Parallel(): Promise<number | null> {
@@ -144,11 +257,20 @@ export interface P2PSyncCountryReport {
   sellOutliers: number[];
 }
 
-export async function syncBinanceP2P(db: D1Database): Promise<{
+export async function syncBinanceP2P(
+  db: D1Database,
+  options: SyncBinanceOptions = {},
+): Promise<{
   batchId: string;
   reports: P2PSyncCountryReport[];
   updatedCountries: number;
 }> {
+  const resolvedOpts: Required<SyncBinanceOptions> = {
+    interCountryDelayMs: options.interCountryDelayMs ?? 150,
+    retryBaseDelayMs: options.retryBaseDelayMs ?? 800,
+    fetchFn: options.fetchFn ?? ((input, init) => globalThis.fetch(input, init)),
+  };
+
   const countries = await getAllCountries(db);
   const activeCountries = countries.filter((c) => c.p2p_pages > 0 && c.p2p_pay_types.trim().length > 0);
   const states = await getSystemStates(db);
@@ -157,99 +279,130 @@ export async function syncBinanceP2P(db: D1Database): Promise<{
   const batchId = crypto.randomUUID();
   const now = Date.now();
 
-  const fetched = await Promise.all(
-    activeCountries.map(async (country) => {
-      const [buyRaw, sellRaw] = await Promise.all([
-        fetchCountrySidePrices(country, 'BUY'),
-        fetchCountrySidePrices(country, 'SELL'),
-      ]);
-      return { country, buyRaw, sellRaw };
-    }),
-  );
+  // Concurrencia controlada: 1 país por vez (BUY + SELL en paralelo) con pausa breve para evitar HTTP 429
+  const fetched: Array<{
+    country: CountryRow;
+    buyRaw: number[];
+    sellRaw: number[];
+    buyError?: string;
+    sellError?: string;
+  }> = [];
 
+  for (let idx = 0; idx < activeCountries.length; idx += 1) {
+    const country = activeCountries[idx];
+    const [buyRes, sellRes] = await Promise.allSettled([
+      fetchCountrySidePrices(country, 'BUY', resolvedOpts),
+      fetchCountrySidePrices(country, 'SELL', resolvedOpts),
+    ]);
+    fetched.push({
+      country,
+      buyRaw: buyRes.status === 'fulfilled' ? buyRes.value : [],
+      sellRaw: sellRes.status === 'fulfilled' ? sellRes.value : [],
+      buyError: buyRes.status === 'rejected' ? (buyRes.reason instanceof Error ? buyRes.reason.message : 'Error BUY') : undefined,
+      sellError: sellRes.status === 'rejected' ? (sellRes.reason instanceof Error ? sellRes.reason.message : 'Error SELL') : undefined,
+    });
+    if (idx < activeCountries.length - 1) {
+      await sleep(resolvedOpts.interCountryDelayMs);
+    }
+  }
+
+  const failures: P2PSyncFailure[] = [];
   const statements: D1PreparedStatement[] = [];
   const reports: P2PSyncCountryReport[] = [];
-  let updatedCountries = 0;
 
-  for (const { country, buyRaw, sellRaw } of fetched) {
+  for (const { country, buyRaw, sellRaw, buyError, sellError } of fetched) {
     const buyZ = calculateZScoreFilteredAverage(buyRaw, country.p2p_sigma, country.p2p_decimals);
     const sellZ = calculateZScoreFilteredAverage(sellRaw, country.p2p_sigma, country.p2p_decimals);
 
+    if (buyError || buyRaw.length < REQUIRED_ADS_PER_SIDE || buyZ.average === null) {
+      failures.push({
+        code: country.code,
+        name: country.name,
+        side: 'BUY',
+        found: buyRaw.length,
+        required: REQUIRED_ADS_PER_SIDE,
+        reason: buyError || (buyRaw.length < REQUIRED_ADS_PER_SIDE ? 'muestra insuficiente' : 'Z-Score sin valores'),
+      });
+    }
+
+    if (sellError || sellRaw.length < REQUIRED_ADS_PER_SIDE || sellZ.average === null) {
+      failures.push({
+        code: country.code,
+        name: country.name,
+        side: 'SELL',
+        found: sellRaw.length,
+        required: REQUIRED_ADS_PER_SIDE,
+        reason: sellError || (sellRaw.length < REQUIRED_ADS_PER_SIDE ? 'muestra insuficiente' : 'Z-Score sin valores'),
+      });
+    }
+
+    if (buyZ.average === null || sellZ.average === null) continue;
+
     const newBuy = buyZ.average;
     const newSell = sellZ.average;
+    const usdtBuy = Number((newBuy + country.usdt_spread).toFixed(4));
+    const usdtSell = Number(Math.max(0.0001, newSell - country.usdt_spread).toFixed(4));
 
-    if (newBuy !== null || newSell !== null) {
-      updatedCountries += 1;
-      const finalBuy = newBuy ?? country.p2p_buy_current;
-      const finalSell = newSell ?? country.p2p_sell_current;
-      const usdtBuy =
-        finalBuy !== null ? Number((finalBuy + country.usdt_spread).toFixed(4)) : country.usdt_buy_price;
-      const usdtSell =
-        finalSell !== null
-          ? Number(Math.max(0.0001, finalSell - country.usdt_spread).toFixed(4))
-          : country.usdt_sell_price;
+    statements.push(
+      db
+        .prepare(
+          `UPDATE countries SET
+            p2p_buy_prev = ?,
+            p2p_buy_current = ?,
+            p2p_sell_prev = ?,
+            p2p_sell_current = ?,
+            usdt_buy_price = ?,
+            usdt_sell_price = ?,
+            updated_at = ?
+          WHERE code = ?`,
+        )
+        .bind(
+          country.p2p_buy_current,
+          newBuy,
+          country.p2p_sell_current,
+          newSell,
+          usdtBuy,
+          usdtSell,
+          now,
+          country.code,
+        ),
+    );
 
-      statements.push(
-        db
-          .prepare(
-            `UPDATE countries SET
-              p2p_buy_prev = ?,
-              p2p_buy_current = ?,
-              p2p_sell_prev = ?,
-              p2p_sell_current = ?,
-              usdt_buy_price = ?,
-              usdt_sell_price = ?,
-              updated_at = ?
-            WHERE code = ?`,
-          )
-          .bind(
-            country.p2p_buy_current,
-            finalBuy,
-            country.p2p_sell_current,
-            finalSell,
-            usdtBuy,
-            usdtSell,
-            now,
-            country.code,
-          ),
-      );
+    const buyPrev = country.p2p_buy_current;
+    const sellPrev = country.p2p_sell_current;
+    const buyDiff = buyPrev !== null ? buyPrev - newBuy : null;
+    const buyDiffPct = buyDiff !== null && buyPrev ? buyDiff / buyPrev : null;
+    const sellDiff = sellPrev !== null ? newSell - sellPrev : null;
+    const sellDiffPct = sellDiff !== null && sellPrev ? sellDiff / sellPrev : null;
 
-      const buyPrev = country.p2p_buy_current;
-      const sellPrev = country.p2p_sell_current;
-      const buyDiff = buyPrev !== null && finalBuy !== null ? buyPrev - finalBuy : null;
-      const buyDiffPct = buyDiff !== null && buyPrev ? buyDiff / buyPrev : null;
-      const sellDiff = sellPrev !== null && finalSell !== null ? finalSell - sellPrev : null;
-      const sellDiffPct = sellDiff !== null && sellPrev ? sellDiff / sellPrev : null;
-
-      statements.push(
-        db
-          .prepare(
-            `INSERT INTO p2p_history (
-              batch_id, country_code,
-              buy_prev, buy_new, buy_diff, buy_diff_pct, buy_outliers_text,
-              sell_prev, sell_new, sell_diff, sell_diff_pct, sell_outliers_text,
-              prev_timestamp, new_timestamp, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          )
-          .bind(
-            batchId,
-            country.code,
-            buyPrev,
-            finalBuy,
-            buyDiff,
-            buyDiffPct,
-            buyZ.excluded.join(', '),
-            sellPrev,
-            finalSell,
-            sellDiff,
-            sellDiffPct,
-            sellZ.excluded.join(', '),
-            prevTimestamp,
-            newTimestamp,
-            now,
-          ),
-      );
-    }
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO p2p_history (
+            batch_id, country_code,
+            buy_prev, buy_new, buy_diff, buy_diff_pct, buy_outliers_text,
+            sell_prev, sell_new, sell_diff, sell_diff_pct, sell_outliers_text,
+            prev_timestamp, new_timestamp, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          batchId,
+          country.code,
+          buyPrev,
+          newBuy,
+          buyDiff,
+          buyDiffPct,
+          buyZ.excluded.join(', '),
+          sellPrev,
+          newSell,
+          sellDiff,
+          sellDiffPct,
+          sellZ.excluded.join(', '),
+          prevTimestamp,
+          newTimestamp,
+          now,
+        ),
+    );
 
     reports.push({
       code: country.code,
@@ -262,13 +415,18 @@ export async function syncBinanceP2P(db: D1Database): Promise<{
     });
   }
 
+  // Regla atómica todo-o-nada: sin los 10/10 anuncios en todos los países no se escribe ni se registra historial
+  if (failures.length > 0) {
+    throw new BinanceP2PSyncIncompleteError(failures);
+  }
+
   if (statements.length > 0) {
     await db.batch(statements);
     await setSystemState(db, 'last_p2p_sync_at', newTimestamp, now);
     await recalculateRoutesFromD1(db, now);
   }
 
-  return { batchId, reports, updatedCountries };
+  return { batchId, reports, updatedCountries: reports.length };
 }
 
 export async function recalculateRoutesFromD1(db: D1Database, now = Date.now()): Promise<number> {

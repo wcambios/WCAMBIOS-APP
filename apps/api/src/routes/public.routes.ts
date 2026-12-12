@@ -40,8 +40,18 @@ publicRoutes.get('/meta', async (c) => {
     operations: getAvailableOperations(r.originCode, r.destCode),
   }));
 
+  const veRouteSample = Object.values(snapshot.routes).find((r) => r.destCode === 'VE');
+  const veDollars = snapshot.veDollars ?? (veRouteSample
+    ? {
+        parallel: veRouteSample.parallelDollar,
+        euro: veRouteSample.euroDollar ?? 0,
+        official: veRouteSample.officialDollar,
+      }
+    : undefined);
+
   return c.json({
     publishedAt: snapshot.publishedAt,
+    veDollars,
     origins,
     destinations,
     availableRoutes,
@@ -79,6 +89,7 @@ publicRoutes.post('/quote', async (c) => {
     rate: route.rate,
     parallelDollar: route.parallelDollar,
     officialDollar: route.officialDollar,
+    euroDollar: route.euroDollar ?? 0,
     minAmountLabel: route.minAmountLabel,
     rateUnitLabel: route.rateUnitLabel,
   });

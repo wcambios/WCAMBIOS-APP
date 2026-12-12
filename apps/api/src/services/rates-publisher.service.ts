@@ -1,4 +1,4 @@
-import type { CountryCode } from '@wcambios/domain';
+import { CALCULATOR_ORIGINS, type CountryCode } from '@wcambios/domain';
 import { getAllReferenceDollars, getAllRoutes } from '../repositories/rates.repo.ts';
 import { getSystemStates, setSystemState } from '../repositories/history.repo.ts';
 import { getPublicSnapshot, putPublicSnapshot } from '../repositories/kv-cache.repo.ts';
@@ -27,14 +27,23 @@ export async function buildAndStorePublicSnapshot(db: D1Database, kv: KVNamespac
       rate,
       parallelDollar: refDollar?.parallel_rate ?? 1,
       officialDollar: refDollar?.official_rate ?? 1,
+      euroDollar: refDollar?.euro_rate ?? 0,
       minAmountLabel: route.min_amount_label,
       rateUnitLabel: route.rate_unit_label,
     };
   }
 
+  const veDollar = dollarMap.get('VE');
   const publishedAt = Number(states.last_published_at) || Date.now();
   const snapshot: PublicRatesSnapshot = {
     publishedAt,
+    veDollars: veDollar
+      ? {
+          parallel: veDollar.parallel_rate,
+          euro: veDollar.euro_rate ?? 0,
+          official: veDollar.official_rate,
+        }
+      : undefined,
     routes: snapshotRoutes,
   };
 
@@ -62,27 +71,30 @@ export async function publishRatesToProduction(
   }
 
   if (originFilter) {
+    const publishFlag = CALCULATOR_ORIGINS.includes(originFilter) ? 1 : 0;
     await env.DB
       .prepare(
         `UPDATE exchange_routes
          SET published_rate = COALESCE(draft_rate, published_rate),
-             is_published = 1,
+             is_published = CASE WHEN ? = 1 THEN 1 ELSE is_published END,
              published_at = ?,
              updated_at = ?
          WHERE origin_code = ? AND dest_code != 'ES' AND draft_rate IS NOT NULL`,
       )
-      .bind(now, now, originFilter)
+      .bind(publishFlag, now, now, originFilter)
       .run();
   } else {
+    const placeholders = CALCULATOR_ORIGINS.map(() => '?').join(', ');
     await env.DB
       .prepare(
         `UPDATE exchange_routes
          SET published_rate = COALESCE(draft_rate, published_rate),
+             is_published = CASE WHEN origin_code IN (${placeholders}) AND dest_code != 'ES' THEN 1 ELSE is_published END,
              published_at = ?,
              updated_at = ?
          WHERE draft_rate IS NOT NULL`,
       )
-      .bind(now, now)
+      .bind(...CALCULATOR_ORIGINS, now, now)
       .run();
   }
 

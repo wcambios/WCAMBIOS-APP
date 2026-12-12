@@ -1,5 +1,5 @@
-import { AlertTriangle, CheckCircle2, Info } from 'lucide-react';
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 type ToastType = 'success' | 'error' | 'info';
@@ -18,25 +18,48 @@ const ToastContext = createContext<ToastContextValue | null>(null);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const timersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
 
-  const showToast = useCallback((message: string, type: ToastType = 'info') => {
-    const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev.slice(-2), { id, message, type }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3200);
+  const dismissToast = useCallback((id: number) => {
+    const timer = timersRef.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      timersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
+
+  const showToast = useCallback(
+    (message: string, type: ToastType = 'info') => {
+      const id = Date.now() + Math.random();
+      const durationMs = type === 'error' ? 6000 : 3200;
+      setToasts((prev) => [{ id, message, type }, ...prev].slice(0, 3));
+      const timer = setTimeout(() => {
+        dismissToast(id);
+      }, durationMs);
+      timersRef.current.set(id, timer);
+    },
+    [dismissToast],
+  );
 
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
       {typeof document !== 'undefined' &&
         createPortal(
-          <div className="pointer-events-none fixed top-16 right-0 left-0 z-[110] flex flex-col items-center gap-2 px-4">
+          <div className="pointer-events-none fixed top-[5px] right-0 left-0 z-[110] flex flex-col items-center gap-1.5 px-[5px]">
             {toasts.map((t) => (
               <div
                 key={t.id}
-                className={`pointer-events-auto flex max-w-md items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold shadow-lg backdrop-blur-md ${
+                className={`animate-toast-down pointer-events-auto flex min-h-[50px] w-full max-w-[calc(56rem-10px)] items-center gap-2.5 rounded-xl border py-2.5 pr-2.5 pl-4 text-sm font-semibold shadow-lg backdrop-blur-md ${
                   t.type === 'success'
                     ? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-100'
                     : t.type === 'error'
@@ -51,7 +74,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 ) : (
                   <Info className="h-4 w-4 shrink-0 text-sky-400" />
                 )}
-                <span>{t.message}</span>
+                <span className="min-w-0 flex-1 break-words">{t.message}</span>
+                <button
+                  type="button"
+                  onClick={() => dismissToast(t.id)}
+                  aria-label="Cerrar notificación"
+                  className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg opacity-80 transition hover:bg-white/10 hover:opacity-100"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
               </div>
             ))}
           </div>,

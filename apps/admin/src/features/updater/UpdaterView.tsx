@@ -1,10 +1,11 @@
-import { CALCULATOR_DESTINATIONS, formatDateTimeCL, type CountryCode } from '@wcambios/domain';
-import { Button, useToast } from '@wcambios/ui';
-import { Activity, DollarSign, Eraser, History, LockKeyhole, RefreshCw, Send } from 'lucide-react';
+import { COUNTRIES, UPDATER_ORIGINS, formatDateTimeCL, formatNumberEsCL, type CountryCode } from '@wcambios/domain';
+import { Button, CountryFlag, ErrorDetailModal, LoadingOverlay, SectionCard, useToast } from '@wcambios/ui';
+import { Activity, DollarSign, Eraser, History, LockKeyhole, RefreshCw, Send, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { PinModal } from '../../components/PinModal.tsx';
 import { useAdminData } from '../../context/AdminDataContext.tsx';
 import { adminApi } from '../../services/adminApi.ts';
+import { buildSyncErrorState, isPinRejectedError, type SyncErrorState } from '../../utils/syncError.ts';
 import { BinanceHistoryModal } from './BinanceHistoryModal.tsx';
 import { CountryMatrixModal } from './CountryMatrixModal.tsx';
 import { UnstableModeModal } from './UnstableModeModal.tsx';
@@ -13,7 +14,16 @@ import { UsdtPricesModal } from './UsdtPricesModal.tsx';
 type PinAction = 'sync' | 'publish' | 'clearManual' | null;
 
 export function UpdaterView() {
-  const { countries, routes, lastPublishedAt, unstable, refreshState, setCountries, setRoutes } = useAdminData();
+  const {
+    countries,
+    routes,
+    lastP2PSyncAt,
+    lastFlyersAt,
+    unstable,
+    refreshState,
+    setCountries,
+    setRoutes,
+  } = useAdminData();
   const { showToast } = useToast();
 
   const [selectedOrigin, setSelectedOrigin] = useState<CountryCode | null>(null);
@@ -22,6 +32,8 @@ export function UpdaterView() {
   const [unstableOpen, setUnstableOpen] = useState(false);
   const [pinAction, setPinAction] = useState<PinAction>(null);
   const [pinBusy, setPinBusy] = useState(false);
+  const [syncError, setSyncError] = useState<SyncErrorState | null>(null);
+  const [historyRefreshVersion, setHistoryRefreshVersion] = useState(0);
 
   const handlePinConfirm = async (pin: string) => {
     if (!pinAction) return;
@@ -31,6 +43,8 @@ export function UpdaterView() {
         const res = await adminApi.syncBinance(pin);
         setCountries(res.countries);
         setRoutes(res.routes);
+        await refreshState();
+        setHistoryRefreshVersion((v) => v + 1);
         showToast('Binance P2P sincronizado y borrador recalculado', 'success');
       } else if (pinAction === 'publish') {
         const res = await adminApi.publishAll(pin);
@@ -44,65 +58,86 @@ export function UpdaterView() {
       }
       setPinAction(null);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Error ejecutando operación', 'error');
+      if (pinAction === 'sync' && !isPinRejectedError(err)) {
+        setPinAction(null);
+        setSyncError(buildSyncErrorState(err, 'Error al Sincronizar Binance P2P'));
+      } else {
+        const msg = err instanceof Error ? err.message : 'Error ejecutando operación';
+        showToast(msg, 'error');
+      }
     } finally {
       setPinBusy(false);
     }
   };
 
   return (
-    <div className="space-y-4">
-      <section className="rounded-2xl border border-subtle bg-card p-4 shadow-sm space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-extrabold text-primary">Actualizador de Tasas</h2>
-            <p className="text-xs text-muted">
-              Última publicación: {lastPublishedAt ? formatDateTimeCL(lastPublishedAt) : 'Sin registro'}
-            </p>
-          </div>
-          <button
-            type="button"
+    <div className="space-y-1.5 sm:space-y-2.5">
+      <SectionCard
+        title="Actualizador de Tasas"
+        icon={<SlidersHorizontal className="h-4 w-4 shrink-0 text-accent" />}
+        subtitle={
+          <span className="tabular-nums">
+            Último Sync Binance: <strong className="text-primary">{lastP2PSyncAt || 'Sin registro'}</strong>
+            {lastFlyersAt > 0 && (
+              <> · Flyers: <strong className="text-primary">{formatDateTimeCL(lastFlyersAt)}</strong></>
+            )}
+          </span>
+        }
+        actions={
+          <Button
+            variant="secondary"
             onClick={() => setUnstableOpen(true)}
             title="Activa sincronización y publicación automática cada 5-30 min (con PIN)"
-            className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold ${
+            className={`text-xs ${
               unstable.active
-                ? 'border-amber-500/50 bg-amber-500/15 text-amber-400'
-                : 'border-subtle bg-card-elevated text-muted'
+                ? 'border-amber-500/50 bg-amber-500/15 text-amber-600 hover:bg-amber-500/25 hover:text-amber-600 dark:text-amber-400 dark:hover:text-amber-300'
+                : 'text-muted'
             }`}
           >
             <Activity className="h-4 w-4" />
             <span>{unstable.active ? `Inestable ON (${unstable.intervalMinutes}m)` : 'Tasas Inestables'}</span>
             <LockKeyhole className="h-3 w-3 opacity-75" />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          </Button>
+        }
+        footer={
+          <Button
+            onClick={() => setPinAction('publish')}
+            title="Publica borradores a producción en KV para Cliente y Admin (con PIN)"
+            className="w-full"
+          >
+            <Send className="h-4 w-4" />
+            <span>Publicar Matriz Completa a Calculadora</span>
+            <LockKeyhole className="h-3.5 w-3.5 opacity-80" />
+          </Button>
+        }
+      >
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-2">
           <Button
             variant="secondary"
             onClick={() => setPinAction('sync')}
             title="Consulta Binance P2P para todos los países y recalcula borradores (con PIN)"
             className="text-xs"
           >
-            <RefreshCw className="h-4 w-4 text-emerald-400" />
+            <RefreshCw className="h-4 w-4 text-accent" />
             <span>Sync Binance</span>
             <LockKeyhole className="h-3 w-3 opacity-70" />
           </Button>
           <Button
             variant="secondary"
             onClick={() => setHistoryOpen(true)}
-            title="Muestra variación e outliers del último Sync Binance P2P"
+            title="Muestra variación e outliers de los lotes Binance P2P"
             className="text-xs"
           >
-            <History className="h-4 w-4 text-sky-400" />
+            <History className="h-4 w-4 text-sky-500" />
             Historial P2P
           </Button>
           <Button
             variant="secondary"
             onClick={() => setUsdtOpen(true)}
-            title="Edita precios Compra/Venta USDT, spread y envío mínimo base"
+            title="Edita envío mínimo, spread y precios Compra/Venta USDT"
             className="text-xs"
           >
-            <DollarSign className="h-4 w-4 text-amber-400" />
+            <DollarSign className="h-4 w-4 text-amber-500" />
             Precios USDT
           </Button>
           <Button
@@ -111,44 +146,70 @@ export function UpdaterView() {
             title="Borra todas las tasas manuales y deja los cálculos automáticos (con PIN)"
             className="text-xs"
           >
-            <Eraser className="h-4 w-4 text-rose-400" />
+            <Eraser className="h-4 w-4 text-rose-500" />
             <span>Limpiar Manual</span>
             <LockKeyhole className="h-3 w-3 opacity-70" />
           </Button>
         </div>
+      </SectionCard>
 
-        <Button
-          onClick={() => setPinAction('publish')}
-          title="Publica borradores a producción en KV para Cliente y Admin (con PIN)"
-          className="w-full"
-        >
-          <Send className="h-4 w-4" />
-          <span>Publicar Matriz Completa a Calculadora (Cliente + Admin)</span>
-          <LockKeyhole className="h-3.5 w-3.5 opacity-80" />
-        </Button>
-      </section>
-
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {CALCULATOR_DESTINATIONS.map((code) => {
+      <section className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-2.5">
+        {UPDATER_ORIGINS.map((code) => {
           const c = countries.find((row) => row.code === code);
-          const count = routes.filter((r) => r.origin_code === code && r.dest_code !== 'ES').length;
+          const originRoutes = routes.filter((r) => r.origin_code === code && r.dest_code !== 'ES');
+          const manualCount = originRoutes.filter((r) => r.manual_rate !== null && r.manual_rate > 0).length;
+          const pendingCount = originRoutes.filter(
+            (r) => r.draft_rate !== null && r.published_rate !== null && Math.abs(r.draft_rate - r.published_rate) > 1e-8,
+          ).length;
+
           return (
             <button
               key={code}
               type="button"
               onClick={() => setSelectedOrigin(code)}
-              className="flex flex-col items-start gap-1 rounded-2xl border border-subtle bg-card p-3.5 text-left transition hover:border-emerald-500/50 active:scale-[0.98]"
+              className="group flex flex-col overflow-hidden rounded-2xl surface-card interactive-card p-0 text-left active:scale-[0.98]"
             >
-              <div className="flex w-full items-center justify-between">
-                <span className="text-sm font-extrabold text-primary">{c?.name || code}</span>
-                <span className="rounded-lg bg-accent-soft px-2 py-0.5 text-[10px] font-bold text-accent">
+              <div className="surface-card-header flex w-full items-center justify-between gap-1 px-2 py-1 transition-colors group-hover:bg-accent-soft sm:px-3 sm:py-1.5">
+                <span className="inline-flex min-w-0 items-center gap-1.5 truncate text-sm font-extrabold text-primary">
+                  <CountryFlag code={code} />
+                  <span className="truncate">{c?.name || code}</span>
+                </span>
+                <span className="shrink-0 rounded-md border border-accent-subtle bg-accent-soft px-2 py-0.5 text-[10px] font-bold text-accent">
                   {c?.currency_code}
                 </span>
               </div>
-              <div className="text-[11px] tabular-nums text-muted">
-                USDT Compra: <strong className="text-primary">{c?.usdt_buy_price ?? '-'}</strong>
+              <div className="flex w-full flex-col gap-0.5 p-[5px] leading-tight sm:p-2.5">
+                <div className="text-[11px] tabular-nums text-muted">
+                  USDT Compra:{' '}
+                  <strong className="text-emerald-600 dark:text-emerald-400">
+                    {c?.usdt_buy_price ? formatNumberEsCL(c.usdt_buy_price, 2, 4) : '-'}
+                  </strong>
+                </div>
+                <div className="text-[11px] tabular-nums text-muted">
+                  USDT Venta:{' '}
+                  <strong className="text-rose-600 dark:text-rose-400">
+                    {c?.usdt_sell_price ? formatNumberEsCL(c.usdt_sell_price, 2, 4) : '-'}
+                  </strong>
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px]">
+                  <span className="text-muted">{originRoutes.length} destinos</span>
+                  {c?.general_profit_pct !== null && c?.general_profit_pct !== undefined && (
+                    <span className="rounded border border-subtle bg-card-elevated px-1.5 py-0.5 font-bold text-primary">
+                      {formatNumberEsCL(c.general_profit_pct * 100, 1, 2)}%
+                    </span>
+                  )}
+                  {manualCount > 0 && (
+                    <span className="rounded border selected-subtle px-1.5 py-0.5 font-bold">
+                      {manualCount} manuales
+                    </span>
+                  )}
+                  {pendingCount > 0 && (
+                    <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-bold text-amber-600 dark:text-amber-400">
+                      {pendingCount} pendientes
+                    </span>
+                  )}
+                </div>
               </div>
-              <div className="text-[11px] text-muted">{count} destinos</div>
             </button>
           );
         })}
@@ -182,8 +243,8 @@ export function UpdaterView() {
       <BinanceHistoryModal
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
+        refreshVersion={historyRefreshVersion}
         onRequestSync={() => {
-          setHistoryOpen(false);
           setPinAction('sync');
         }}
       />
@@ -191,8 +252,7 @@ export function UpdaterView() {
       <UnstableModeModal
         open={unstableOpen}
         onClose={() => setUnstableOpen(false)}
-        active={unstable.active}
-        intervalMinutes={unstable.intervalMinutes}
+        unstable={unstable}
         onUpdated={refreshState}
       />
 
@@ -200,6 +260,15 @@ export function UpdaterView() {
         open={pinAction !== null}
         onClose={() => setPinAction(null)}
         loading={pinBusy}
+        icon={
+          pinAction === 'sync' ? (
+            <RefreshCw className="h-4 w-4 shrink-0 text-accent" />
+          ) : pinAction === 'publish' ? (
+            <Send className="h-4 w-4 shrink-0 text-accent" />
+          ) : (
+            <Eraser className="h-4 w-4 shrink-0 text-rose-500" />
+          )
+        }
         title={
           pinAction === 'sync'
             ? 'Sincronizar Binance P2P'
@@ -208,6 +277,28 @@ export function UpdaterView() {
               : 'Limpiar Tasas Manuales'
         }
         onConfirm={handlePinConfirm}
+      />
+
+      <ErrorDetailModal
+        open={syncError !== null}
+        onClose={() => setSyncError(null)}
+        title={syncError?.title || 'Error de Sincronización'}
+        message={syncError?.message || ''}
+        status={syncError?.status}
+        code={syncError?.code}
+        timestamp={syncError?.timestamp}
+        items={syncError?.items}
+        rawText={syncError?.rawText}
+        retryLabel="Reintentar Sync"
+        onRetry={() => {
+          setSyncError(null);
+          setPinAction('sync');
+        }}
+      />
+
+      <LoadingOverlay
+        open={pinAction === 'sync' && pinBusy}
+        label="Conectando con Binance P2P y recalculando tasas..."
       />
     </div>
   );

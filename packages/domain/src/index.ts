@@ -6,3 +6,4 @@ export * from './exchange-calculator.ts';
 export * from './mobile-recharge.ts';
 export * from './account-formatter.ts';
 export * from './whatsapp-templates.ts';
+export * from './math-engine.ts';

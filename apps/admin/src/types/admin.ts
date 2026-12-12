@@ -49,10 +49,35 @@ export interface ReferenceDollarRow {
   country_code: CountryCode;
   parallel_rate: number;
   official_rate: number;
+  euro_rate: number;
   parallel_source: string;
   official_source: string;
+  euro_source: string;
   manual_override: number;
   updated_at: number;
+}
+
+export interface P2PHistoryBatchInfo {
+  batch_id: string;
+  new_timestamp: string;
+  created_at: number;
+}
+
+export interface P2PSyncFailure {
+  code: CountryCode;
+  name: string;
+  side: 'BUY' | 'SELL';
+  found: number;
+  required: number;
+  reason: string;
+}
+
+export interface UnstableStatus {
+  active: boolean;
+  intervalMinutes: number;
+  lastRun: number;
+  activatedAt: number;
+  deactivatedAt: number;
 }
 
 export interface P2PHistoryRow {

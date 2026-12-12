@@ -1,11 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyMathKeyAtCursor,
+  backspaceAtCursor,
   buildQuoteWhatsAppMessage,
   calculateExchangeQuote,
   calculateMobileRechargeCLP,
   calculateRouteMetrics,
   calculateZScoreFilteredAverage,
+  evaluateAccountingExpression,
+  formatAmountInputLive,
+  formatNumberEsCL,
+  formatNumberInputEsCL,
   formatRawAccountText,
+  formatValueForEsCLInput,
+  getAmountInputPrompt,
+  getAutocompleteSuggestions,
+  loadHistoryAtCursor,
+  parseEsCLAmount,
+  parseEsCLNumber,
+  sortRoutesForOrigin,
 } from '../index.ts';
 
 describe('@wcambios/domain parity tests', () => {
@@ -93,13 +106,22 @@ describe('@wcambios/domain parity tests', () => {
       rate: 0.948,
       parallelDollar: 1077.79,
       officialDollar: 936.35,
+      euroDollar: 1017.33,
       minAmountLabel: '10.000 CLP',
       rateUnitLabel: 'Bolívares x Peso Chileno',
     });
     expect(usdClVe.hasOfficialToggle).toBe(true);
     expect(usdClVe.parallel.amountToPay).toBe(113691);
     expect(usdClVe.official?.amountToPay).toBe(98772);
-    expect(buildQuoteWhatsAppMessage(usdClVe, true)).toContain('Precio Dólar BCV');
+    expect(usdClVe.euro?.amountToPay).toBe(107314);
+    expect(usdClVe.euro?.eqUsdEuro).toBe(100);
+    const msgOfficial = buildQuoteWhatsAppMessage(usdClVe, true);
+    expect(msgOfficial).toContain('* *Dólar BCV:*');
+    expect(msgOfficial).toContain('NOTA PAGO MÓVIL:');
+    expect(msgOfficial.indexOf('NOTA PAGO MÓVIL:')).toBeLessThan(msgOfficial.indexOf('DETALLES DE TASA:'));
+    const msgEuro = buildQuoteWhatsAppMessage(usdClVe, 'EURO');
+    expect(msgEuro).toContain('* *Dólar Euro:*');
+    expect(msgEuro).toContain('107.314');
   });
 
   it('computes RECARGA MOVIL formula MROUND(CEIL(bs/rate)+400, 100)', () => {
@@ -125,5 +147,90 @@ describe('@wcambios/domain parity tests', () => {
     expect(peru.pais).toBe('Peru');
     expect(peru.numeroCuenta).toBe('19123456789012');
     expect(peru.tipoCuenta).toBe('CUENTA AHORRO');
+  });
+
+  it('guards decimals=0, formats live input, sorts legacy origin rows, and avoids duplicate bank codes', () => {
+    expect(formatNumberEsCL(3015, 2, 0)).toBe('3.015');
+    expect(formatAmountInputLive('1500000,5')).toBe('1.500.000,5');
+    expect(parseEsCLAmount('1.500.000,50')).toBe(1500000.5);
+
+    const sortedCo = sortRoutesForOrigin('CO', [
+      { dest_code: 'AR' },
+      { dest_code: 'PE' },
+      { dest_code: 'CL' },
+      { dest_code: 'VE' },
+    ]);
+    expect(sortedCo.map((r) => r.dest_code)).toEqual(['VE', 'CL', 'PE', 'AR']);
+
+    const suggestions = getAutocompleteSuggestions();
+    expect(suggestions).toContain('0102 BANCO DE VENEZUELA');
+    expect(suggestions.some((s) => s.includes('0102 0102'))).toBe(false);
+
+    expect(getAmountInputPrompt('CL', 'VE', 'RECEIVE_USD')).toContain('Dólares que deseas recibir en Bolívares');
+
+    // Pruebas de formato latino respetando >2 decimales y punto móvil -> coma
+    expect(formatNumberInputEsCL('0.', 8)).toBe('0,');
+    expect(formatNumberInputEsCL('0,953814', 8)).toBe('0,953814');
+    expect(formatNumberInputEsCL('1059,4321', 4)).toBe('1.059,4321');
+    expect(formatValueForEsCLInput(0.953814, 8)).toBe('0,953814');
+    expect(formatValueForEsCLInput(1059.43, 6)).toBe('1.059,43');
+    expect(parseEsCLNumber('1.059,4321')).toBe(1059.4321);
+    expect(parseEsCLNumber('0,953814')).toBe(0.953814);
+    expect(parseEsCLNumber('')).toBeNull();
+  });
+
+  it('supports cursor-based editing, backspace, smart parens, and history insertion in math engine', () => {
+    // Inserción y borrado en medio de expresión: '100+200' con cursor después del '+' (pos 4) -> insertar '50' -> '100+50200'
+    const mid = applyMathKeyAtCursor({ expr: '100+200', cursorPos: 4, justEqualed: false }, '5');
+    expect(mid.expr).toBe('100+5200');
+    expect(mid.cursorPos).toBe(5);
+
+    const back = backspaceAtCursor(mid);
+    expect(back.expr).toBe('100+200');
+    expect(back.cursorPos).toBe(4);
+
+    // Reemplazo de cero solitario tras operador: '10+0' -> pulsar '5' => '10+5'
+    const zeroReplace = applyMathKeyAtCursor({ expr: '10+0', cursorPos: 4, justEqualed: false }, '5');
+    expect(zeroReplace.expr).toBe('10+5');
+
+    // Paréntesis inteligentes en cursor + evaluación contable de porcentaje
+    const paren = applyMathKeyAtCursor({ expr: '(100+10%', cursorPos: 8, justEqualed: false }, '()');
+    expect(paren.expr).toBe('(100+10%)');
+    expect(evaluateAccountingExpression(paren.expr, false)).toBe(110);
+
+    // Inserción de historial en cursor sobre operación activa
+    const hist = loadHistoryAtCursor(
+      { expr: '500+', cursorPos: 4, justEqualed: false },
+      { id: 1, expr: '100+10%', result: '110', date: '' },
+    );
+    expect(hist.expr).toBe('500+110');
+    expect(hist.cursorPos).toBe(7);
+  });
+
+  it('computes official and parallel USD equivalents for Argentina across all 3 modes', () => {
+    const baseInput = {
+      originCode: 'CL' as const,
+      destCode: 'AR' as const,
+      rate: 1.5,
+      parallelDollar: 1200,
+      officialDollar: 1000,
+      minAmountLabel: '10.000 CLP',
+      rateUnitLabel: 'Pesos Argentinos x Peso Chileno',
+    };
+
+    const sendOrigin = calculateExchangeQuote({ ...baseInput, mode: 'SEND_ORIGIN', amount: 100000 });
+    expect(sendOrigin.parallel.amountReceived).toBe(150000);
+    expect(sendOrigin.parallel.eqUsdParallel).toBe(125);
+    expect(sendOrigin.parallel.eqUsdOfficial).toBe(150);
+
+    const receiveUsd = calculateExchangeQuote({ ...baseInput, mode: 'RECEIVE_USD', amount: 100 });
+    expect(receiveUsd.parallel.amountReceived).toBe(120000);
+    expect(receiveUsd.parallel.eqUsdParallel).toBe(100);
+    expect(receiveUsd.parallel.eqUsdOfficial).toBe(120);
+
+    const receiveDest = calculateExchangeQuote({ ...baseInput, mode: 'RECEIVE_DEST', amount: 120000 });
+    expect(receiveDest.parallel.amountToPay).toBe(80000);
+    expect(receiveDest.parallel.eqUsdParallel).toBe(100);
+    expect(receiveDest.parallel.eqUsdOfficial).toBe(120);
   });
 });

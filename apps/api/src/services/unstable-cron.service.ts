@@ -1,7 +1,7 @@
 import { clearAllManualRates } from '../repositories/rates.repo.ts';
 import { getSystemStates, setSystemState } from '../repositories/history.repo.ts';
 import type { AppBindings } from '../types.ts';
-import { recalculateRoutesFromD1, syncBinanceP2P } from './binance-p2p.service.ts';
+import { BinanceP2PSyncIncompleteError, recalculateRoutesFromD1, syncBinanceP2P } from './binance-p2p.service.ts';
 import { publishRatesToProduction } from './rates-publisher.service.ts';
 
 export async function runUnstableCronTick(env: AppBindings): Promise<{
@@ -22,7 +22,16 @@ export async function runUnstableCronTick(env: AppBindings): Promise<{
     return { executed: false, reason: 'interval_not_elapsed' };
   }
 
-  await syncBinanceP2P(env.DB);
+  try {
+    await syncBinanceP2P(env.DB);
+  } catch (err) {
+    if (err instanceof BinanceP2PSyncIncompleteError) {
+      console.warn('Unstable cron aborted (incomplete P2P sample):', err.message);
+      return { executed: false, reason: 'p2p_incomplete_sample' };
+    }
+    throw err;
+  }
+
   await clearAllManualRates(env.DB, now);
   await recalculateRoutesFromD1(env.DB, now);
   await publishRatesToProduction(env, { refreshFeeds: true });

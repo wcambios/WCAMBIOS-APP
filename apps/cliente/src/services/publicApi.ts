@@ -18,6 +18,11 @@ export interface PublicRouteMeta {
 
 export interface PublicMetaResponse {
   publishedAt: number;
+  veDollars?: {
+    parallel: number;
+    euro: number;
+    official: number;
+  };
   origins: PublicCountryMeta[];
   destinations: PublicCountryMeta[];
   availableRoutes: PublicRouteMeta[];

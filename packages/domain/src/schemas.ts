@@ -56,6 +56,7 @@ export const DollarOverrideSchema = z.object({
   countryCode: CountryCodeSchema,
   parallelRate: z.number().positive(),
   officialRate: z.number().positive(),
+  euroRate: z.number().nonnegative().optional(),
   manualOverride: z.boolean(),
 });
 
@@ -77,6 +78,7 @@ export const P2PFilterUpdateSchema = z.object({
   filters: z.array(
     z.object({
       code: CountryCodeSchema,
+      minSendAmount: z.number().positive(),
       p2pPages: z.number().int().min(1).max(30),
       p2pPayTypes: z.string(),
       p2pDecimals: z.number().int().min(0).max(6),

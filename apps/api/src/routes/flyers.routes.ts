@@ -1,5 +1,7 @@
 import { Hono } from 'hono';
 import { requireAdminAuth } from '../middlewares/master-auth.ts';
+import { verifyGeneralPin } from '../middlewares/pin-guard.ts';
+import { setSystemState } from '../repositories/history.repo.ts';
 import { getFlyerBinary, putFlyerBinary } from '../repositories/kv-cache.repo.ts';
 import { getFlyersPayloadData } from '../services/flyers-data.service.ts';
 import type { AppBindings } from '../types.ts';
@@ -7,12 +9,12 @@ import type { AppBindings } from '../types.ts';
 export const flyersRoutes = new Hono<{ Bindings: AppBindings }>();
 
 const SLUG_TITLES: Record<string, string> = {
-  chile: 'Tasa Chile',
-  venezuela: 'Tasa Venezuela',
-  colombia: 'Tasa Colombia',
-  peru: 'Tasa Perú',
-  'recarga-venezuela': 'Recarga Venezuela',
-  'a-venezuela': 'Publicidad a Venezuela',
+  chile: 'Enviando desde Chile',
+  venezuela: 'Enviando desde Venezuela',
+  colombia: 'Enviando desde Colombia',
+  peru: 'Enviando desde Perú',
+  'a-venezuela': 'Tasas a Venezuela',
+  'recarga-venezuela': 'Recarga celular Chile a Venezuela',
 };
 
 flyersRoutes.use('*', requireAdminAuth);
@@ -23,6 +25,10 @@ flyersRoutes.get('/data', async (c) => {
 });
 
 flyersRoutes.put('/:slug', async (c) => {
+  const pin = c.req.header('X-WCAMBIOS-PIN') || '';
+  if (!pin || !(await verifyGeneralPin(c.env, pin))) {
+    return c.json({ error: 'PIN general incorrecto o faltante' }, 403);
+  }
   const slug = c.req.param('slug');
   if (!SLUG_TITLES[slug]) {
     return c.json({ error: 'Slug de publicidad desconocido' }, 400);
@@ -32,6 +38,7 @@ flyersRoutes.put('/:slug', async (c) => {
     return c.json({ error: 'Tamaño de PNG inválido' }, 400);
   }
   const meta = await putFlyerBinary(c.env.KV, slug, SLUG_TITLES[slug], buf);
+  await setSystemState(c.env.DB, 'last_flyers_at', String(meta.updatedAt), meta.updatedAt);
   return c.json({ ok: true, meta });
 });
 

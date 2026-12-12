@@ -19,10 +19,69 @@ export function formatNumberEsCL(
   if (value === null || value === undefined || !Number.isFinite(Number(value))) {
     return '0,00';
   }
+  const safeMax = Math.max(0, Math.min(20, Math.trunc(maxFractionDigits)));
+  const safeMin = Math.min(Math.max(0, Math.trunc(minFractionDigits)), safeMax);
   return Number(value).toLocaleString('es-CL', {
-    minimumFractionDigits: minFractionDigits,
-    maximumFractionDigits: maxFractionDigits,
+    minimumFractionDigits: safeMin,
+    maximumFractionDigits: safeMax,
   });
+}
+
+// Formateo en vivo con separador de miles "." y decimal "," respetando la cantidad configurada de decimales
+export function formatNumberInputEsCL(raw: string, maxDecimals = 8): string {
+  if (!raw) return '';
+  if (maxDecimals <= 0) {
+    const digitsOnly = raw.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
+    return digitsOnly ? digitsOnly.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : '';
+  }
+
+  // Ergonomía en teclado móvil: si no hay "," y termina en ".", tratar ese "." final como coma decimal
+  const working = !raw.includes(',') && raw.endsWith('.') ? `${raw.slice(0, -1)},` : raw;
+  const normalized = working.replace(/\./g, '').replace(/[^0-9,]/g, '');
+  if (!normalized) return '';
+  const hasComma = normalized.includes(',');
+  const [intRaw = '', ...decParts] = normalized.split(',');
+  const cleanInt = intRaw.replace(/^0+(?=\d)/, '');
+  const formattedInt = cleanInt ? cleanInt.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : hasComma ? '0' : '';
+  if (!hasComma) return formattedInt;
+  const dec = decParts.join('').slice(0, Math.max(0, Math.trunc(maxDecimals)));
+  return `${formattedInt},${dec}`;
+}
+
+export function formatAmountInputLive(raw: string): string {
+  return formatNumberInputEsCL(raw, 2);
+}
+
+// Convierte un número real a cadena editable es-CL preservando sus decimales reales hasta maxDecimals
+export function formatValueForEsCLInput(value: number | null | undefined, maxDecimals = 8): string {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+    return '';
+  }
+  const safeMax = Math.max(0, Math.min(12, Math.trunc(maxDecimals)));
+  const fixed = Number(value).toFixed(safeMax);
+  const trimmed = safeMax > 0 ? fixed.replace(/\.?0+$/, '') : fixed;
+  const [intPart = '0', decPart] = trimmed.split('.');
+  const formattedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return decPart ? `${formattedInt},${decPart}` : formattedInt;
+}
+
+export function parseEsCLNumber(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  let normalized = trimmed;
+  if (normalized.includes(',')) {
+    normalized = normalized.replace(/\./g, '').replace(',', '.');
+  } else if (/^-?\d{1,3}(\.\d{3})+$/.test(normalized)) {
+    normalized = normalized.replace(/\./g, '');
+  }
+  const num = Number(normalized);
+  return Number.isFinite(num) ? num : null;
+}
+
+// Parseo unificado de montos positivos formateados (es-CL o decimal con punto)
+export function parseEsCLAmount(raw: string): number {
+  const num = parseEsCLNumber(raw);
+  return num !== null && num > 0 ? num : 0;
 }
 
 export function formatNumberCommaRaw(value: number | null | undefined): string {

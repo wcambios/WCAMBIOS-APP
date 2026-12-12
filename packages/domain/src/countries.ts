@@ -129,6 +129,39 @@ export const COUNTRIES: Record<CountryCode, CountryMetadata> = {
 export const CALCULATOR_ORIGINS: CountryCode[] = ['CL', 'VE', 'CO', 'PE', 'US'];
 export const CALCULATOR_DESTINATIONS: CountryCode[] = ['CL', 'VE', 'CO', 'PE', 'AR', 'EC', 'US', 'PA'];
 export const MATRIX_ORIGINS: CountryCode[] = ['CL', 'VE', 'CO', 'PE', 'AR', 'US'];
+export const UPDATER_ORIGINS: CountryCode[] = ['CL', 'VE', 'CO', 'PE', 'AR', 'EC', 'US', 'PA'];
+export const ALL_COUNTRY_ORDER: CountryCode[] = ['CL', 'VE', 'CO', 'PE', 'AR', 'EC', 'US', 'PA', 'ES'];
+
+// Orden exacto de destinos en TASA FINAL por país origen
+export const MATRIX_DEST_ORDER: Record<CountryCode, CountryCode[]> = {
+  CL: ['VE', 'CO', 'PE', 'AR', 'EC', 'US', 'PA', 'ES'],
+  VE: ['CL', 'CO', 'PE', 'AR', 'EC', 'US', 'PA', 'ES'],
+  CO: ['VE', 'CL', 'PE', 'AR', 'EC', 'US', 'PA', 'ES'],
+  PE: ['VE', 'CL', 'CO', 'AR', 'EC', 'US', 'PA', 'ES'],
+  AR: ['CL', 'VE', 'CO', 'PE', 'EC', 'US', 'PA', 'ES'],
+  EC: ['CL', 'VE', 'CO', 'PE', 'AR', 'US', 'PA', 'ES'],
+  US: ['CL', 'VE', 'CO', 'PE', 'AR', 'EC', 'PA', 'ES'],
+  PA: ['CL', 'VE', 'CO', 'PE', 'AR', 'EC', 'US', 'ES'],
+  ES: ['CL', 'VE', 'CO', 'PE', 'AR', 'EC', 'US', 'PA'],
+};
+
+export function sortRoutesForOrigin<T extends { dest_code: string }>(originCode: CountryCode, routes: T[]): T[] {
+  const order = MATRIX_DEST_ORDER[originCode] || ALL_COUNTRY_ORDER;
+  const rankMap = new Map<string, number>(order.map((code, idx) => [code, idx]));
+  return [...routes].sort((a, b) => (rankMap.get(a.dest_code) ?? 99) - (rankMap.get(b.dest_code) ?? 99));
+}
+
+export function getAmountInputPrompt(originCode: CountryCode, destCode: CountryCode, mode: OperationMode): string {
+  const origin = COUNTRIES[originCode];
+  const dest = COUNTRIES[destCode];
+  if (mode === 'SEND_ORIGIN') {
+    return `Ingresa el monto en ${origin.currencyLabel} que deseas enviar:`;
+  }
+  if (mode === 'RECEIVE_USD') {
+    return `Ingresa el monto en Dólares que deseas recibir en ${dest.currencyLabel}:`;
+  }
+  return `Ingresa el monto en ${dest.currencyLabel} que deseas recibir:`;
+}
 
 export const COUNTRY_NAME_TO_CODE: Record<string, CountryCode> = Object.values(COUNTRIES).reduce(
   (acc, c) => {

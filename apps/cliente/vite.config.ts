@@ -10,6 +10,9 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['logo.webp', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'],
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,woff2,webp,png}'],
+      },
       manifest: {
         name: 'WCAMBIOS — Cotizador Oficial',
         short_name: 'WCAMBIOS',
@@ -26,10 +29,16 @@ export default defineConfig({
       },
     }),
   ],
+  optimizeDeps: {
+    exclude: ['@wcambios/ui', '@wcambios/domain'],
+  },
   server: {
     host: true,
     port: 5175,
     strictPort: true,
+    fs: {
+      allow: ['../..'],
+    },
     proxy: {
       '/api': { target: 'http://127.0.0.1:8787', changeOrigin: true },
       '/health': { target: 'http://127.0.0.1:8787', changeOrigin: true },

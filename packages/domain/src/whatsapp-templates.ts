@@ -1,5 +1,5 @@
 import { COUNTRIES, type CountryCode } from './countries.ts';
-import type { QuoteResult } from './exchange-calculator.ts';
+import type { DollarRateType, QuoteResult } from './exchange-calculator.ts';
 import { formatNumberEsCL } from './formatters.ts';
 
 function getWhatsAppDateParts(now = new Date()): { dateStr: string; timeStr: string } {
@@ -18,15 +18,28 @@ function getWhatsAppDateParts(now = new Date()): { dateStr: string; timeStr: str
 
 export function buildQuoteWhatsAppMessage(
   quote: QuoteResult,
-  useOfficialDollar = false,
+  dollarTypeOrOfficial: DollarRateType | boolean = 'PARALLEL',
   now = new Date(),
 ): string {
   const { dateStr, timeStr } = getWhatsAppDateParts(now);
   const origin = COUNTRIES[quote.originCode];
   const dest = COUNTRIES[quote.destCode];
-  const variant = useOfficialDollar && quote.official ? quote.official : quote.parallel;
+  const dollarType: DollarRateType =
+    typeof dollarTypeOrOfficial === 'boolean' ? (dollarTypeOrOfficial ? 'OFFICIAL' : 'PARALLEL') : dollarTypeOrOfficial;
+  const variant =
+    dollarType === 'EURO' && quote.euro
+      ? quote.euro
+      : dollarType === 'OFFICIAL' && quote.official
+        ? quote.official
+        : quote.parallel;
 
   if (quote.calcRegime === 'VE_DUAL') {
+    const eqEuroLine =
+      variant.eqUsdEuro > 0 ? `     💶 *${formatNumberEsCL(variant.eqUsdEuro)}* Dólares a Euro.\n` : '';
+    const euroRateLine =
+      quote.euroDollar > 0
+        ? `* *Dólar Euro:* *${formatNumberEsCL(quote.euroDollar)}* ${quote.destCurrencyLabel}.\n`
+        : '';
     return (
       `${origin.flag} *\`CAMBIO DE ${origin.name} A ${dest.name}\`* ${dest.flag}\n` +
       `*Fecha:* ${dateStr} | *Hora:* ${timeStr}\n\n` +
@@ -34,12 +47,14 @@ export function buildQuoteWhatsAppMessage(
       `💰 *Tu familia recibe:* *${formatNumberEsCL(variant.amountReceived)}* ${quote.destCurrencyLabel}.\n` +
       `Equivalentes a:\n` +
       `     💵 *${formatNumberEsCL(variant.eqUsdParallel)}* Dólares a Paralelo.\n` +
+      eqEuroLine +
       `     🏛️ *${formatNumberEsCL(variant.eqUsdOfficial)}* Dólares a BCV.\n\n` +
+      `🚨 *\`NOTA PAGO MÓVIL:\`*\nSi el destino es Pago Móvil u otros bancos y deseas que reciban los *${formatNumberEsCL(variant.amountReceived)}* Bolívares completos, debes transferirnos *${formatNumberEsCL(variant.amountToPayPagoMovilMessage)}* ${quote.originCurrencyCode} para cubrir la comisión del 0,3% cobrada por el banco.\n\n` +
       `📌 *\`DETALLES DE TASA:\`*\n` +
-      `     ▪️ *Tasa Aplicada:* *${formatNumberEsCL(quote.rate)}* ${quote.rateUnitLabel}.\n` +
-      `     ▪️ *Dólar Paralelo:* *${formatNumberEsCL(quote.parallelDollar)}* ${quote.destCurrencyLabel}.\n` +
-      `     ▪️ *Precio Dólar BCV:* *${formatNumberEsCL(quote.officialDollar)}* ${quote.destCurrencyLabel}.\n\n` +
-      `🚨 *\`NOTA:\`*\nSi el destino es Pago Móvil u otros bancos y deseas que reciban los *${formatNumberEsCL(variant.amountReceived)}* Bolívares completos, debes transferirnos *${formatNumberEsCL(variant.amountToPayPagoMovilMessage)}* ${quote.originCurrencyCode} para cubrir la comisión del 0,3% cobrada por el banco.\n\n` +
+      `* *Tasa Aplicada:* *${formatNumberEsCL(quote.rate)}* ${quote.rateUnitLabel}.\n` +
+      `* *Dólar Paralelo:* *${formatNumberEsCL(quote.parallelDollar)}* ${quote.destCurrencyLabel}.\n` +
+      euroRateLine +
+      `* *Dólar BCV:* *${formatNumberEsCL(quote.officialDollar)}* ${quote.destCurrencyLabel}.\n\n` +
       `🌐 *WCAMBIOS | ¡Mejor tasa garantizada!*`
     );
   }

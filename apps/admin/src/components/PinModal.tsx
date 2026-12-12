@@ -1,11 +1,12 @@
-import { Button, Modal } from '@wcambios/ui';
+import { Button, Input, Modal } from '@wcambios/ui';
 import { KeyRound } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 
 interface PinModalProps {
   open: boolean;
   onClose: () => void;
-  title?: string;
+  title?: ReactNode;
+  icon?: ReactNode;
   description?: string;
   loading?: boolean;
   onConfirm: (pin: string) => Promise<void> | void;
@@ -15,6 +16,7 @@ export function PinModal({
   open,
   onClose,
   title = 'Verificación de Seguridad',
+  icon,
   description = 'Ingresa el PIN operativo de 6 dígitos para continuar.',
   loading = false,
   onConfirm,
@@ -32,22 +34,27 @@ export function PinModal({
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={title} maxWidthClass="max-w-sm">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={title}
+      icon={icon ?? <KeyRound className="h-4 w-4 shrink-0 text-accent" />}
+      maxWidthClass="max-w-sm"
+      keyboardAware
+    >
       <form onSubmit={handleSubmit} className="space-y-4">
         <p className="text-xs text-muted">{description}</p>
-        <div className="flex items-center rounded-xl border border-subtle bg-input px-3 focus-within:border-emerald-500">
-          <KeyRound className="h-4 w-4 text-muted" />
-          <input
-            type="password"
-            inputMode="numeric"
-            maxLength={6}
-            autoFocus
-            value={pin}
-            onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-            placeholder="000000"
-            className="min-h-[48px] w-full bg-transparent px-3 text-center text-xl font-extrabold tracking-[0.4em] tabular-nums text-primary focus:outline-none"
-          />
-        </div>
+        <Input
+          type="password"
+          inputMode="numeric"
+          maxLength={6}
+          autoFocus
+          value={pin}
+          onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          placeholder="000000"
+          startAdornment={<KeyRound className="h-4 w-4 text-muted" />}
+          className="rounded-xl px-8 text-center text-xl font-extrabold tracking-[0.4em] sm:text-xl"
+        />
         <div className="grid grid-cols-2 gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancelar

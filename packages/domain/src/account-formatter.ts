@@ -264,10 +264,25 @@ export function formatRawAccountText(rawInput: string): FormattedAccountResult {
   };
 }
 
+export const INVALID_ACCOUNT_VALUES = [
+  'NO ENCONTRADO',
+  'NO ESPECIFICADO',
+  'NO DETECTADO',
+  'COMPANIA MOVIL NO IDENTIFICADA',
+  'COMPAÑÍA MÓVIL NO IDENTIFICADA',
+  'BANCO NO IDENTIFICADO',
+];
+
+export function isInvalidAccountValue(val: string | null | undefined): boolean {
+  const clean = (val || '').trim().toUpperCase();
+  if (!clean) return true;
+  return INVALID_ACCOUNT_VALUES.includes(clean);
+}
+
 export function getAutocompleteSuggestions(): string[] {
   const list = [...VENEZUELA_BANK_ALIASES, ...PERU_BANK_ALIASES, 'PAGO MOVIL', ...Object.values(VENEZUELA_MOBILE_CARRIERS)].sort();
-  for (const [code, name] of Object.entries(VENEZUELA_BANK_CODES)) {
-    list.push(`${code} ${name}`);
+  for (const name of Object.values(VENEZUELA_BANK_CODES)) {
+    list.push(name);
   }
   for (const [code, name] of Object.entries(VENEZUELA_MOBILE_CARRIERS)) {
     list.push(`${code} ${name}`);

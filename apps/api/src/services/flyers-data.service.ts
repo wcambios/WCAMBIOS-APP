@@ -19,6 +19,13 @@ const FLYER_COUNTRIES: Array<{
   { origin: 'PE', slug: 'peru', dests: ['VE', 'CL', 'CO', 'AR', 'EC', 'US', 'PA'] },
 ];
 
+function formatFlyerRate(val: number, decimals: number): string {
+  if (!Number.isFinite(val)) return '0';
+  const dec = Math.max(0, Math.min(8, Math.trunc(decimals)));
+  if (dec === 0) return String(Math.round(val));
+  return val.toFixed(dec).replace('.', ',');
+}
+
 export async function getFlyersPayloadData(env: AppBindings) {
   const [routes, notesMap, recharges, storedMeta] = await Promise.all([
     getAllRoutes(env.DB),
@@ -35,11 +42,12 @@ export async function getFlyersPayloadData(env: AppBindings) {
     const rates = cfg.dests.map((destCode) => {
       const r = routeMap.get(`${cfg.origin}_${destCode}`);
       const val = r?.published_rate ?? r?.draft_rate ?? 0;
+      const decimals = r?.decimals ?? 2;
       return {
         destCode,
         rate: val,
-        formattedRate: formatNumberCommaRaw(val),
-        decimals: r?.decimals ?? 2,
+        formattedRate: formatFlyerRate(val, decimals),
+        decimals,
       };
     });
     return {
@@ -51,9 +59,12 @@ export async function getFlyersPayloadData(env: AppBindings) {
     };
   });
 
-  const clVeRate = routeMap.get('CL_VE')?.published_rate ?? routeMap.get('CL_VE')?.draft_rate ?? 0.948;
-  const coVeRate = routeMap.get('CO_VE')?.published_rate ?? routeMap.get('CO_VE')?.draft_rate ?? 0;
-  const peVeRate = routeMap.get('PE_VE')?.published_rate ?? routeMap.get('PE_VE')?.draft_rate ?? 0;
+  const clVeRoute = routeMap.get('CL_VE');
+  const coVeRoute = routeMap.get('CO_VE');
+  const peVeRoute = routeMap.get('PE_VE');
+  const clVeRate = clVeRoute?.published_rate ?? clVeRoute?.draft_rate ?? 0.948;
+  const coVeRate = coVeRoute?.published_rate ?? coVeRoute?.draft_rate ?? 0;
+  const peVeRate = peVeRoute?.published_rate ?? peVeRoute?.draft_rate ?? 0;
 
   const rechargeColumns = buildRechargeSlideColumns(recharges, clVeRate);
 
@@ -72,9 +83,9 @@ export async function getFlyersPayloadData(env: AppBindings) {
       clVeRate,
       peVeRate,
       formatted: {
-        CO_VE: formatNumberCommaRaw(coVeRate),
-        CL_VE: formatNumberCommaRaw(clVeRate),
-        PE_VE: formatNumberCommaRaw(peVeRate),
+        CO_VE: formatFlyerRate(coVeRate, coVeRoute?.decimals ?? 2),
+        CL_VE: formatFlyerRate(clVeRate, clVeRoute?.decimals ?? 3),
+        PE_VE: formatFlyerRate(peVeRate, peVeRoute?.decimals ?? 2),
       },
     },
     storedMetadata: storedMeta,

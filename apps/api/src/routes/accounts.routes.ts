@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
-import { AccountSaveSchema } from '@wcambios/domain';
+import { AccountSaveSchema, PinBodySchema } from '@wcambios/domain';
 import { requireAdminAuth } from '../middlewares/master-auth.ts';
-import { getSavedAccounts } from '../repositories/history.repo.ts';
+import { verifyGeneralPin } from '../middlewares/pin-guard.ts';
+import { deleteAllSavedAccounts, getSavedAccounts } from '../repositories/history.repo.ts';
 import type { AppBindings } from '../types.ts';
 
 export const accountsRoutes = new Hono<{ Bindings: AppBindings }>();
@@ -44,6 +45,16 @@ accountsRoutes.post('/', async (c) => {
 
   const accounts = await getSavedAccounts(c.env.DB);
   return c.json({ ok: true, id, accounts });
+});
+
+accountsRoutes.delete('/', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = PinBodySchema.safeParse(body);
+  if (!parsed.success || !(await verifyGeneralPin(c.env, parsed.data.pin))) {
+    return c.json({ error: 'PIN general incorrecto' }, 403);
+  }
+  await deleteAllSavedAccounts(c.env.DB);
+  return c.json({ ok: true, accounts: [] });
 });
 
 accountsRoutes.delete('/:id', async (c) => {

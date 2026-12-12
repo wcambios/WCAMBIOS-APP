@@ -1,31 +1,61 @@
+@import "@fontsource/roboto/400.css";
+@import "@fontsource/roboto/500.css";
+@import "@fontsource/roboto/600.css";
+@import "@fontsource/roboto/700.css";
+@import "@fontsource/roboto/800.css";
+@import "@fontsource/roboto/900.css";
 @import "tailwindcss";
 @source "../";
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg-app: #F8FAFC;
+  --bg-app: #F4F7FB;
   --bg-card: #FFFFFF;
+  --bg-card-header: #EEF3FB;
+  --bg-card-footer: #F6F9FE;
+  --bg-subcard: #FFFFFF;
+  --bg-subcard-header: #F3F6FC;
+  --bg-button-secondary: #FFFFFF;
   --bg-card-elevated: #F1F5F9;
   --bg-input: #F1F5F9;
   --text-primary: #0F172A;
   --text-muted: #64748B;
-  --border-subtle: rgba(15, 23, 42, 0.1);
-  --accent: #059669;
-  --accent-hover: #047857;
-  --accent-soft: rgba(5, 150, 105, 0.12);
+  --border-subtle: rgba(15, 23, 42, 0.11);
+  --border-card: rgba(15, 23, 42, 0.14);
+  --border-control: rgba(15, 23, 42, 0.18);
+  --shadow-card: 0 2px 6px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-subcard: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --shadow-card-hover: 0 8px 20px -4px rgba(37, 72, 232, 0.18), 0 3px 8px -2px rgba(15, 23, 42, 0.07);
+  --shadow-btn: 0 1px 2px rgba(15, 23, 42, 0.08);
+  --accent: #2548E8;
+  --accent-hover: #1A237E;
+  --accent-soft: rgba(48, 79, 254, 0.11);
+  --accent-border: rgba(37, 72, 232, 0.45);
 }
 
 .dark {
   --bg-app: #0B0F17;
   --bg-card: #151B26;
+  --bg-card-header: #1C2537;
+  --bg-card-footer: #182030;
+  --bg-subcard: #18202F;
+  --bg-subcard-header: #202B40;
+  --bg-button-secondary: #1E283B;
   --bg-card-elevated: #1C2433;
   --bg-input: #0F1520;
   --text-primary: #F8FAFC;
   --text-muted: #94A3B8;
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --accent: #10B981;
-  --accent-hover: #059669;
-  --accent-soft: rgba(16, 185, 129, 0.14);
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-card: rgba(255, 255, 255, 0.12);
+  --border-control: rgba(255, 255, 255, 0.16);
+  --shadow-card: 0 3px 10px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-subcard: 0 2px 6px rgba(0, 0, 0, 0.28);
+  --shadow-card-hover: 0 10px 24px -4px rgba(59, 130, 246, 0.26), 0 4px 10px rgba(0, 0, 0, 0.4);
+  --shadow-btn: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --accent: #60A5FA;
+  --accent-hover: #3B82F6;
+  --accent-soft: rgba(59, 130, 246, 0.18);
+  --accent-border: rgba(96, 165, 250, 0.45);
 }
 
 @layer base {
@@ -36,9 +66,16 @@
     overflow-x: hidden;
     background-color: var(--bg-app);
     color: var(--text-primary);
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: "Roboto", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     -webkit-tap-highlight-color: transparent;
     transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  @media (max-width: 639px) {
+    html,
+    body {
+      letter-spacing: -0.01em;
+    }
   }
 
   #root {
@@ -46,33 +83,124 @@
   }
 }
 
-.bg-app {
+@layer components {
+  .surface-card {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-card);
+    box-shadow: var(--shadow-card);
+  }
+  .surface-card-header {
+    background-color: var(--bg-card-header);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .surface-card-footer {
+    background-color: var(--bg-card-footer);
+    border-top: 1px solid var(--border-subtle);
+  }
+  .surface-subcard {
+    background-color: var(--bg-subcard);
+    border: 1px solid var(--border-card);
+    box-shadow: var(--shadow-subcard);
+  }
+  .surface-subcard-header {
+    background-color: var(--bg-subcard-header);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .interactive-card {
+    cursor: pointer;
+    transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
+  }
+  .interactive-card:hover {
+    border-color: var(--accent-border);
+    box-shadow: var(--shadow-card-hover);
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes wc-spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes wc-toast-down {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.wc-spinner-ring {
+  border-radius: 100%;
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 0);
+  background: conic-gradient(
+    rgba(106, 4, 15, 0.2) 0deg, #6A040F 45deg, #D00000 80deg, #F5828E 85deg, #D00000 90deg,
+    rgba(108, 117, 125, 0.2) 90deg, #6c757d 135deg, #ced4da 170deg, #FFFFFF 175deg, #ced4da 180deg,
+    rgba(10, 36, 99, 0.2) 180deg, #0A2463 225deg, #3E89E1 260deg, #A4CFF9 265deg, #3E89E1 270deg,
+    rgba(164, 124, 0, 0.2) 270deg, #a47c00 315deg, #ffc107 350deg, #fff3c2 355deg, #ffc107 360deg
+  );
+  animation: wc-spin 1.5s linear infinite;
+}
+
+.animate-toast-down {
+  animation: wc-toast-down 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@utility bg-app {
   background-color: var(--bg-app);
 }
-.bg-card {
+@utility bg-card {
   background-color: var(--bg-card);
 }
-.bg-card-elevated {
+@utility bg-card-elevated {
   background-color: var(--bg-card-elevated);
 }
-.bg-input {
+@utility bg-input {
   background-color: var(--bg-input);
 }
-.text-primary {
+@utility bg-button-secondary {
+  background-color: var(--bg-button-secondary);
+}
+@utility text-primary {
   color: var(--text-primary);
 }
-.text-muted {
+@utility text-muted {
   color: var(--text-muted);
 }
-.border-subtle {
+@utility border-subtle {
   border-color: var(--border-subtle);
 }
-.text-accent {
+@utility border-control {
+  border-color: var(--border-control);
+}
+@utility shadow-btn {
+  box-shadow: var(--shadow-btn);
+}
+@utility text-accent {
   color: var(--accent);
 }
-.bg-accent {
+@utility bg-accent {
   background-color: var(--accent);
 }
-.bg-accent-soft {
+@utility bg-accent-soft {
   background-color: var(--accent-soft);
+}
+@utility border-accent {
+  border-color: var(--accent);
+}
+@utility border-accent-subtle {
+  border-color: var(--accent-border);
+}
+@utility selected-subtle {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
 }

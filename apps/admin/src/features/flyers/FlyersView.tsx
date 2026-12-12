@@ -1,21 +1,24 @@
-import { Button, Spinner, useToast } from '@wcambios/ui';
-import { Download, Image as ImageIcon, LockKeyhole, Share2, Sparkles } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { formatDateTimeCL } from '@wcambios/domain';
+import { Button, Modal, SectionCard, Spinner, useToast } from '@wcambios/ui';
+import { Download, Image as ImageIcon, LockKeyhole, RefreshCw, Share2, Sparkles, ZoomIn } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { PinModal } from '../../components/PinModal.tsx';
+import { useAdminData } from '../../context/AdminDataContext.tsx';
 import { API_BASE, adminApi } from '../../services/adminApi.ts';
 import type { FlyersPayloadData } from '../../types/admin.ts';
 import { generateAllSixFlyers, type GeneratedFlyerItem } from './canvasFlyerRenderer.ts';
 
 const SLUG_ORDER = [
-  { slug: 'chile', title: 'Tasa Chile' },
-  { slug: 'venezuela', title: 'Tasa Venezuela' },
-  { slug: 'colombia', title: 'Tasa Colombia' },
-  { slug: 'peru', title: 'Tasa Perú' },
-  { slug: 'recarga-venezuela', title: 'Recarga Venezuela' },
-  { slug: 'a-venezuela', title: 'Publicidad a Venezuela' },
+  { slug: 'chile', title: 'Enviando desde Chile' },
+  { slug: 'venezuela', title: 'Enviando desde Venezuela' },
+  { slug: 'colombia', title: 'Enviando desde Colombia' },
+  { slug: 'peru', title: 'Enviando desde Perú' },
+  { slug: 'a-venezuela', title: 'Tasas a Venezuela' },
+  { slug: 'recarga-venezuela', title: 'Recarga celular Chile a Venezuela' },
 ];
 
 export function FlyersView() {
+  const { refreshState } = useAdminData();
   const { showToast } = useToast();
   const [payload, setPayload] = useState<FlyersPayloadData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -23,41 +26,73 @@ export function FlyersView() {
   const [pinOpen, setPinOpen] = useState(false);
   const [pinBusy, setPinBusy] = useState(false);
   const [localFlyers, setLocalFlyers] = useState<Record<string, GeneratedFlyerItem>>({});
+  const [blobCache, setBlobCache] = useState<Record<string, Blob>>({});
+  const [zoomItem, setZoomItem] = useState<{ title: string; url: string } | null>(null);
+  const objectUrlsRef = useRef<string[]>([]);
 
-  const loadData = async () => {
+  const revokeUrls = useCallback(() => {
+    objectUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+    objectUrlsRef.current = [];
+  }, []);
+
+  const preloadStoredBlobs = useCallback(async (data: FlyersPayloadData) => {
+    const entries = await Promise.all(
+      SLUG_ORDER.map(async (item) => {
+        const meta = data.storedMetadata?.[item.slug];
+        if (!meta) return null;
+        try {
+          const res = await fetch(`${API_BASE}/api/public/flyers/${item.slug}/image?v=${meta.updatedAt}`);
+          if (!res.ok) return null;
+          return [item.slug, await res.blob()] as const;
+        } catch {
+          return null;
+        }
+      }),
+    );
+    const nextCache: Record<string, Blob> = {};
+    for (const pair of entries) {
+      if (pair) nextCache[pair[0]] = pair[1];
+    }
+    setBlobCache((prev) => ({ ...nextCache, ...prev }));
+  }, []);
+
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const data = await adminApi.getFlyersData();
       setPayload(data);
+      void preloadStoredBlobs(data);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error cargando datos de publicidad', 'error');
     } finally {
       setLoading(false);
     }
-  };
+  }, [preloadStoredBlobs, showToast]);
 
   useEffect(() => {
     void loadData();
-    return () => {
-      Object.values(localFlyers).forEach((f) => URL.revokeObjectURL(f.objectUrl));
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    return () => revokeUrls();
+  }, [loadData, revokeUrls]);
 
-  const handleGenerateAndUploadAll = async () => {
+  const handleGenerateAndUploadAll = async (pin: string) => {
     setGenerating(true);
     try {
       const fresh = await adminApi.getFlyersData();
       setPayload(fresh);
       const rendered = await generateAllSixFlyers(fresh);
+      revokeUrls();
       const nextMap: Record<string, GeneratedFlyerItem> = {};
+      const nextBlobs: Record<string, Blob> = {};
       for (const item of rendered) {
+        objectUrlsRef.current.push(item.objectUrl);
         nextMap[item.slug] = item;
-        await adminApi.uploadFlyerPng(item.slug, item.blob);
+        nextBlobs[item.slug] = item.blob;
+        await adminApi.uploadFlyerPng(item.slug, item.blob, pin);
       }
       setLocalFlyers(nextMap);
-      await loadData();
-      showToast('6 publicidades PNG (1080x1080) generadas y guardadas en KV', 'success');
+      setBlobCache(nextBlobs);
+      await Promise.all([loadData(), refreshState()]);
+      showToast('6 publicidades PNG (1080×1080) generadas y guardadas en KV', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error generando publicidades', 'error');
     } finally {
@@ -67,20 +102,31 @@ export function FlyersView() {
 
   const getBlobForFlyer = async (slug: string): Promise<Blob> => {
     if (localFlyers[slug]) return localFlyers[slug].blob;
-    const res = await fetch(`${API_BASE}/api/public/flyers/${slug}/image`);
+    if (blobCache[slug]) return blobCache[slug];
+    const meta = payload?.storedMetadata?.[slug];
+    const v = meta ? `?v=${meta.updatedAt}` : '';
+    const res = await fetch(`${API_BASE}/api/public/flyers/${slug}/image${v}`);
     if (!res.ok) throw new Error('Genera la publicidad primero');
-    return res.blob();
+    const blob = await res.blob();
+    setBlobCache((prev) => ({ ...prev, [slug]: blob }));
+    return blob;
+  };
+
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 180);
   };
 
   const handleDownload = async (slug: string, title: string) => {
     try {
       const blob = await getBlobForFlyer(slug);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `WCAMBIOS-${slug}.png`;
-      a.click();
-      URL.revokeObjectURL(url);
+      triggerBlobDownload(blob, `WCAMBIOS-${slug}.png`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : `No se pudo descargar ${title}`, 'error');
     }
@@ -88,12 +134,12 @@ export function FlyersView() {
 
   const handleShare = async (slug: string, title: string) => {
     try {
-      const blob = await getBlobForFlyer(slug);
+      const blob = localFlyers[slug]?.blob || blobCache[slug] || (await getBlobForFlyer(slug));
       const file = new File([blob], `WCAMBIOS-${slug}.png`, { type: 'image/png' });
       if (navigator.share && navigator.canShare?.({ files: [file] })) {
         await navigator.share({ title: `WCAMBIOS — ${title}`, files: [file] });
       } else {
-        await handleDownload(slug, title);
+        triggerBlobDownload(blob, `WCAMBIOS-${slug}.png`);
         showToast('Tu navegador no soporta Share directo; PNG descargado', 'info');
       }
     } catch (err) {
@@ -103,26 +149,84 @@ export function FlyersView() {
     }
   };
 
+  const handleShareAll = async () => {
+    try {
+      const files: File[] = [];
+      for (const item of SLUG_ORDER) {
+        const blob = localFlyers[item.slug]?.blob || blobCache[item.slug];
+        if (blob) {
+          files.push(new File([blob], `WCAMBIOS-${item.slug}.png`, { type: 'image/png' }));
+        }
+      }
+      if (files.length === 0) {
+        showToast('Genera o recarga las publicidades primero', 'error');
+        return;
+      }
+      if (navigator.share && navigator.canShare?.({ files })) {
+        await navigator.share({ title: 'WCAMBIOS — Tasas del Día', files });
+      } else {
+        await handleDownloadAll();
+        showToast('Tu navegador no soporta compartir múltiple; descargando todos', 'info');
+      }
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') {
+        showToast('No se pudieron compartir los flyers', 'error');
+      }
+    }
+  };
+
+  const handleDownloadAll = async () => {
+    let count = 0;
+    for (const item of SLUG_ORDER) {
+      try {
+        const blob = await getBlobForFlyer(item.slug);
+        triggerBlobDownload(blob, `WCAMBIOS-${item.slug}.png`);
+        count += 1;
+        await new Promise((r) => setTimeout(r, 120));
+      } catch {
+        // omitir faltantes
+      }
+    }
+    if (count > 0) showToast(`${count} publicidades descargadas`, 'success');
+    else showToast('No hay publicidades generadas aún', 'error');
+  };
+
   return (
     <div className="space-y-4">
-      <section className="rounded-2xl border border-subtle bg-card p-4 shadow-sm space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-extrabold text-primary">Generador Nativo de Publicidad</h2>
-            <p className="text-xs text-muted">
-              {payload ? `${payload.title} · ${payload.dateLabel}` : '6 diseños cuadrados 1080×1080 en Montserrat'}
-            </p>
-            <p className="mt-0.5 text-[11px] text-muted">
-              Renderiza los 6 PNGs con las tasas publicadas actuales y los guarda en KV (requiere PIN general).
-            </p>
-          </div>
-          <Button onClick={() => setPinOpen(true)} disabled={generating || loading}>
-            <Sparkles className="h-4 w-4" />
-            <LockKeyhole className="h-3.5 w-3.5 opacity-80" />
-            {generating ? 'Renderizando 6 PNGs...' : 'Generar y Guardar 6 PNGs'}
+      <SectionCard
+        title="Generador Nativo de Publicidad"
+        icon={<ImageIcon className="h-4 w-4 shrink-0 text-accent" />}
+        subtitle={
+          <>
+            <div>{payload ? `${payload.title} · ${payload.dateLabel}` : '6 diseños cuadrados 1080×1080 en Montserrat'}</div>
+            <div>Renderiza los 6 PNGs con las tasas publicadas actuales y los guarda en KV (requiere PIN general).</div>
+          </>
+        }
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => void loadData()} disabled={loading || generating} className="text-xs">
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+              Refrescar
+            </Button>
+            <Button onClick={() => setPinOpen(true)} disabled={generating || loading}>
+              <Sparkles className="h-4 w-4" />
+              <LockKeyhole className="h-3.5 w-3.5 opacity-80" />
+              {generating ? 'Renderizando 6 PNGs...' : 'Generar y Guardar 6 PNGs'}
+            </Button>
+          </>
+        }
+      >
+        <div className="grid grid-cols-2 gap-2.5">
+          <Button variant="secondary" onClick={() => void handleDownloadAll()} disabled={loading || generating} className="text-xs">
+            <Download className="h-4 w-4 text-accent" />
+            Descargar todos
+          </Button>
+          <Button onClick={() => void handleShareAll()} disabled={loading || generating} className="text-xs">
+            <Share2 className="h-4 w-4" />
+            Compartir todos
           </Button>
         </div>
-      </section>
+      </SectionCard>
 
       {loading ? (
         <Spinner label="Cargando tasas para flyers..." />
@@ -133,12 +237,23 @@ export function FlyersView() {
             const previewUrl =
               localFlyers[item.slug]?.objectUrl ||
               (meta ? `${API_BASE}/api/public/flyers/${item.slug}/image?v=${meta.updatedAt}` : '');
+            const hasImage = Boolean(previewUrl);
 
             return (
-              <div key={item.slug} className="overflow-hidden rounded-2xl border border-subtle bg-card shadow-sm">
-                <div className="aspect-square bg-input flex items-center justify-center">
+              <div key={item.slug} className="overflow-hidden rounded-2xl surface-card">
+                <div className="relative flex aspect-square items-center justify-center bg-input">
                   {previewUrl ? (
-                    <img src={previewUrl} alt={item.title} className="h-full w-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setZoomItem({ title: item.title, url: previewUrl })}
+                      className="group relative h-full w-full cursor-pointer"
+                      title="Ampliar vista previa"
+                    >
+                      <img src={previewUrl} alt={item.title} className="h-full w-full object-contain" />
+                      <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-lg bg-black/60 px-2 py-1 text-[10px] font-bold text-white opacity-80 transition group-hover:opacity-100">
+                        <ZoomIn className="h-3 w-3" /> Ampliar
+                      </span>
+                    </button>
                   ) : (
                     <div className="flex flex-col items-center gap-2 p-6 text-center text-muted">
                       <ImageIcon className="h-8 w-8 opacity-40" />
@@ -146,16 +261,20 @@ export function FlyersView() {
                     </div>
                   )}
                 </div>
-                <div className="flex items-center justify-between gap-2 p-3">
-                  <div>
-                    <div className="text-sm font-bold text-primary">{item.title}</div>
-                    <div className="text-[11px] text-muted">
-                      {meta ? `${Math.round(meta.sizeBytes / 1024)} KB en KV` : 'Pendiente de render'}
+
+                <div className="surface-card-footer flex items-center justify-between gap-2 p-3">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-bold text-primary">{item.title}</div>
+                    <div className="text-[11px] tabular-nums text-muted">
+                      {meta
+                        ? `${Math.round(meta.sizeBytes / 1024)} KB · ${formatDateTimeCL(meta.updatedAt)}`
+                        : 'Pendiente de render'}
                     </div>
                   </div>
-                  <div className="flex gap-1.5">
+                  <div className="flex shrink-0 gap-1.5">
                     <Button
                       variant="secondary"
+                      disabled={!hasImage}
                       onClick={() => void handleDownload(item.slug, item.title)}
                       className="px-2.5"
                       title="Descargar PNG"
@@ -163,6 +282,7 @@ export function FlyersView() {
                       <Download className="h-4 w-4" />
                     </Button>
                     <Button
+                      disabled={!hasImage}
                       onClick={() => void handleShare(item.slug, item.title)}
                       className="px-2.5"
                       title="Compartir"
@@ -177,10 +297,17 @@ export function FlyersView() {
         </div>
       )}
 
+      <Modal open={zoomItem !== null} onClose={() => setZoomItem(null)} title={zoomItem?.title || 'Vista Previa'} maxWidthClass="max-w-xl">
+        {zoomItem && (
+          <img src={zoomItem.url} alt={zoomItem.title} className="w-full rounded-xl object-contain" />
+        )}
+      </Modal>
+
       <PinModal
         open={pinOpen}
         onClose={() => setPinOpen(false)}
         loading={pinBusy || generating}
+        icon={<Sparkles className="h-4 w-4 shrink-0 text-accent" />}
         title="Autorizar Publicidades"
         description="Ingresa el PIN general de 6 dígitos para generar y guardar las 6 imágenes PNG."
         onConfirm={async (pin) => {
@@ -188,7 +315,7 @@ export function FlyersView() {
           try {
             await adminApi.verifyPin(pin);
             setPinOpen(false);
-            await handleGenerateAndUploadAll();
+            await handleGenerateAndUploadAll(pin);
           } catch (err) {
             showToast(err instanceof Error ? err.message : 'PIN incorrecto', 'error');
           } finally {

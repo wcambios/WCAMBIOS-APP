@@ -1,4 +1,4 @@
-import { Button, ThemeToggleButton, useToast } from '@wcambios/ui';
+import { Button, Input, ThemeToggleButton, useToast } from '@wcambios/ui';
 import { LockKeyhole } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { adminApi, setStoredToken } from '../services/adminApi.ts';
@@ -45,18 +45,16 @@ export function MasterLoginScreen({ onSuccess }: { onSuccess: () => void }) {
 
         <div className="space-y-1.5">
           <label className="block text-xs font-semibold uppercase tracking-wider text-muted">Clave Maestra</label>
-          <div className="relative flex items-center rounded-xl border border-subtle bg-input px-3 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20">
-            <LockKeyhole className="h-4 w-4 text-muted" />
-            <input
-              type="password"
-              inputMode="numeric"
-              autoFocus
-              value={masterKey}
-              onChange={(e) => setMasterKey(e.target.value)}
-              placeholder="•••••••••"
-              className="min-h-[48px] w-full bg-transparent px-2.5 text-base font-bold tracking-widest text-primary focus:outline-none"
-            />
-          </div>
+          <Input
+            type="password"
+            inputMode="numeric"
+            autoFocus
+            value={masterKey}
+            onChange={(e) => setMasterKey(e.target.value)}
+            placeholder="•••••••••"
+            startAdornment={<LockKeyhole className="h-4 w-4 text-muted" />}
+            className="rounded-xl text-base font-bold tracking-widest sm:text-base"
+          />
         </div>
 
         <Button type="submit" disabled={submitting || !masterKey.trim()} className="w-full">

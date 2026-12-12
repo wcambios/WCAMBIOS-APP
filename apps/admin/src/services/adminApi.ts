@@ -8,11 +8,33 @@ import type {
   CountryRow,
   ExchangeRouteRow,
   FlyersPayloadData,
+  P2PHistoryBatchInfo,
   P2PHistoryRow,
+  P2PSyncFailure,
   ReferenceDollarRow,
   SavedAccountRow,
   SettingsPayload,
+  UnstableStatus,
 } from '../types/admin.ts';
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  readonly failures?: P2PSyncFailure[];
+  readonly timestamp: number;
+
+  constructor(
+    message: string,
+    opts: { status: number; code?: string; failures?: P2PSyncFailure[]; timestamp?: number },
+  ) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = opts.status;
+    this.code = opts.code;
+    this.failures = opts.failures;
+    this.timestamp = opts.timestamp ?? Date.now();
+  }
+}
 
 export const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 const TOKEN_KEY = 'wcambios_admin_jwt';
@@ -44,13 +66,21 @@ async function apiJson<T>(path: string, options: RequestInit = {}): Promise<T> {
       ...(options.headers || {}),
     },
   });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  const data = (await res.json().catch(() => ({}))) as T & {
+    error?: string;
+    code?: string;
+    failures?: P2PSyncFailure[];
+  };
   if (!res.ok) {
     if (res.status === 401 && path !== '/api/auth/login') {
       setStoredToken('');
       window.dispatchEvent(new CustomEvent('wcambios:unauthorized'));
     }
-    throw new Error(data.error || `Error HTTP ${res.status}`);
+    throw new ApiError(data.error || `Error HTTP ${res.status}`, {
+      status: res.status,
+      code: data.code,
+      failures: Array.isArray(data.failures) ? data.failures : undefined,
+    });
   }
   return data;
 }
@@ -74,7 +104,9 @@ export const adminApi = {
       routes: ExchangeRouteRow[];
       referenceDollars: ReferenceDollarRow[];
       lastPublishedAt: number;
-      unstable: { active: boolean; intervalMinutes: number; lastRun: number };
+      lastP2PSyncAt: string;
+      lastFlyersAt: number;
+      unstable: UnstableStatus;
     }>('/api/admin/calculator-state'),
 
   updateMatrix: (originCode: CountryCode, payload: MatrixUpdatePayload) =>
@@ -93,8 +125,23 @@ export const adminApi = {
       body: JSON.stringify({ pin }),
     }),
 
-  getBinanceHistory: () =>
-    apiJson<{ history: P2PHistoryRow[]; countries: CountryRow[]; lastSyncAt: string }>('/api/admin/binance/history'),
+  getBinanceHistory: (params?: { batchId?: string; date?: string } | string) => {
+    const query = new URLSearchParams();
+    if (typeof params === 'string') {
+      if (params) query.set('batchId', params);
+    } else if (params) {
+      if (params.batchId) query.set('batchId', params.batchId);
+      if (params.date) query.set('date', params.date);
+    }
+    const qs = query.toString();
+    return apiJson<{
+      history: P2PHistoryRow[];
+      batches: P2PHistoryBatchInfo[];
+      availableDates: string[];
+      countries: CountryRow[];
+      lastSyncAt: string;
+    }>(qs ? `/api/admin/binance/history?${qs}` : '/api/admin/binance/history');
+  },
   syncBinance: (pin: string) =>
     apiJson<{ ok: boolean; history: P2PHistoryRow[]; countries: CountryRow[]; routes: ExchangeRouteRow[] }>(
       '/api/admin/binance/sync',
@@ -106,25 +153,32 @@ export const adminApi = {
       body: JSON.stringify({ rows }),
     }),
   activateUnstable: (pin: string, intervalMinutes: 5 | 10 | 15 | 30) =>
-    apiJson<{ ok: boolean; active: boolean; intervalMinutes: number; publishedAt: number }>(
+    apiJson<{ ok: boolean; active: boolean; intervalMinutes: number; publishedAt: number; activatedAt: number }>(
       '/api/admin/binance/unstable/activate',
       { method: 'POST', body: JSON.stringify({ pin, intervalMinutes }) },
     ),
-  deactivateUnstable: () =>
-    apiJson<{ ok: boolean; active: boolean }>('/api/admin/binance/unstable/deactivate', { method: 'POST' }),
+  deactivateUnstable: (pin: string) =>
+    apiJson<{ ok: boolean; active: boolean; deactivatedAt: number }>('/api/admin/binance/unstable/deactivate', {
+      method: 'POST',
+      body: JSON.stringify({ pin }),
+    }),
 
   getFlyersData: () => apiJson<FlyersPayloadData>('/api/admin/flyers/data'),
-  uploadFlyerPng: async (slug: string, blob: Blob) => {
+  uploadFlyerPng: async (slug: string, blob: Blob, pin: string) => {
     const token = getStoredToken();
     const res = await fetch(`${API_BASE}/api/admin/flyers/${slug}`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'image/png',
+        'X-WCAMBIOS-PIN': pin,
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: blob,
     });
-    if (!res.ok) throw new Error(`Error subiendo flyer ${slug}`);
+    if (!res.ok) {
+      const errData = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errData.error || `Error subiendo flyer ${slug}`);
+    }
     return res.json();
   },
 
@@ -136,6 +190,11 @@ export const adminApi = {
     }),
   deleteAccount: (id: string) =>
     apiJson<{ ok: boolean; accounts: SavedAccountRow[] }>(`/api/admin/accounts/${id}`, { method: 'DELETE' }),
+  deleteAllAccounts: (pin: string) =>
+    apiJson<{ ok: boolean; accounts: SavedAccountRow[] }>('/api/admin/accounts', {
+      method: 'DELETE',
+      body: JSON.stringify({ pin }),
+    }),
 
   getSettings: () => apiJson<SettingsPayload>('/api/admin/settings'),
   refreshDollars: () =>
@@ -146,6 +205,7 @@ export const adminApi = {
     countryCode: CountryCode;
     parallelRate: number;
     officialRate: number;
+    euroRate?: number;
     manualOverride: boolean;
   }) =>
     apiJson<{ ok: boolean; referenceDollars: ReferenceDollarRow[] }>('/api/admin/settings/dollars', {
@@ -158,9 +218,16 @@ export const adminApi = {
       body: JSON.stringify({ plans }),
     }),
   updateP2PFilters: (
-    filters: Array<{ code: CountryCode; p2pPages: number; p2pPayTypes: string; p2pDecimals: number; p2pSigma: number }>,
+    filters: Array<{
+      code: CountryCode;
+      minSendAmount: number;
+      p2pPages: number;
+      p2pPayTypes: string;
+      p2pDecimals: number;
+      p2pSigma: number;
+    }>,
   ) =>
-    apiJson<{ ok: boolean; countries: CountryRow[] }>('/api/admin/settings/p2p-filters', {
+    apiJson<{ ok: boolean; countries: CountryRow[]; routes: ExchangeRouteRow[] }>('/api/admin/settings/p2p-filters', {
       method: 'PUT',
       body: JSON.stringify({ filters }),
     }),

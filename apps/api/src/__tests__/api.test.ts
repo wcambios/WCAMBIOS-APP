@@ -20,6 +20,11 @@ function createMockKV(initial: Record<string, string> = {}) {
 function createEnv(): AppBindings {
   const snapshot: PublicRatesSnapshot = {
     publishedAt: 1796664299877,
+    veDollars: {
+      parallel: 1077.79,
+      euro: 1017.33,
+      official: 936.35,
+    },
     routes: {
       CL_VE: {
         originCode: 'CL',
@@ -27,6 +32,7 @@ function createEnv(): AppBindings {
         rate: 0.948,
         parallelDollar: 1077.79,
         officialDollar: 936.35,
+        euroDollar: 1017.33,
         minAmountLabel: '10.000 CLP',
         rateUnitLabel: 'Bolívares x Peso Chileno',
       },
@@ -36,6 +42,7 @@ function createEnv(): AppBindings {
         rate: 1129,
         parallelDollar: 1,
         officialDollar: 1,
+        euroDollar: 0,
         minAmountLabel: '30.000 CLP',
         rateUnitLabel: 'Pesos Chilenos x Dólar',
       },
@@ -131,6 +138,8 @@ describe('WCAMBIOS API Worker', () => {
     const metaText = await metaRes.text();
     expect(metaText).not.toContain('0.948');
     expect(metaText).not.toContain('usdt');
+    const metaJson = JSON.parse(metaText) as { veDollars?: { parallel: number; euro: number; official: number } };
+    expect(metaJson.veDollars?.euro).toBe(1017.33);
 
     const quoteRes = await worker.fetch(
       new Request('http://localhost/api/public/quote', {
@@ -139,8 +148,8 @@ describe('WCAMBIOS API Worker', () => {
         body: JSON.stringify({
           originCode: 'CL',
           destCode: 'VE',
-          mode: 'SEND_ORIGIN',
-          amount: 100000,
+          mode: 'RECEIVE_USD',
+          amount: 100,
         }),
       }),
       env,
@@ -148,9 +157,68 @@ describe('WCAMBIOS API Worker', () => {
     );
     expect(quoteRes.status).toBe(200);
     const quoteBody = (await quoteRes.json()) as {
-      quote: { rate: number; parallel: { amountReceived: number } };
+      quote: { rate: number; euroDollar: number; parallel: { amountToPay: number }; euro?: { amountToPay: number } };
     };
     expect(quoteBody.quote.rate).toBe(0.948);
-    expect(quoteBody.quote.parallel.amountReceived).toBe(94800);
+    expect(quoteBody.quote.euroDollar).toBe(1017.33);
+    expect(quoteBody.quote.euro?.amountToPay).toBe(107314);
+  });
+
+  it('requires PIN on unstable/deactivate and flyers upload routes', async () => {
+    const env = createEnv();
+    const loginRes = await worker.fetch(
+      new Request('http://localhost/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ masterKey: 'test-master-key' }),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    const { token } = (await loginRes.json()) as { token: string };
+
+    const deactNoPin = await worker.fetch(
+      new Request('http://localhost/api/admin/binance/unstable/deactivate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({}),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(deactNoPin.status).toBe(403);
+
+    const flyerNoPin = await worker.fetch(
+      new Request('http://localhost/api/admin/flyers/chile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'image/png', Authorization: `Bearer ${token}` },
+        body: new Uint8Array(2048),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(flyerNoPin.status).toBe(403);
+
+    const clearAccountsNoPin = await worker.fetch(
+      new Request('http://localhost/api/admin/accounts', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({}),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(clearAccountsNoPin.status).toBe(403);
+
+    const clearAccountsBadPin = await worker.fetch(
+      new Request('http://localhost/api/admin/accounts', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ pin: '999999' }),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(clearAccountsBadPin.status).toBe(403);
   });
 });

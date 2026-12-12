@@ -56,14 +56,21 @@ export interface ReferenceDollarRow {
   country_code: CountryCode;
   parallel_rate: number;
   official_rate: number;
+  euro_rate: number;
   parallel_source: string;
   official_source: string;
+  euro_source: string;
   manual_override: number;
   updated_at: number;
 }
 
 export interface PublicRatesSnapshot {
   publishedAt: number;
+  veDollars?: {
+    parallel: number;
+    euro: number;
+    official: number;
+  };
   routes: Record<
     string,
     {
@@ -72,6 +79,7 @@ export interface PublicRatesSnapshot {
       rate: number;
       parallelDollar: number;
       officialDollar: number;
+      euroDollar?: number;
       minAmountLabel: string;
       rateUnitLabel: string;
     }

@@ -8,18 +8,18 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const VARIANT_CLASSES: Record<Variant, string> = {
-  primary: 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm shadow-emerald-600/20',
-  secondary: 'bg-card-elevated border border-subtle text-primary hover:opacity-90',
-  ghost: 'bg-transparent text-muted hover:text-primary hover:bg-card-elevated',
-  danger: 'bg-rose-600 hover:bg-rose-500 text-white shadow-sm shadow-rose-600/20',
-  whatsapp: 'bg-[#25D366] hover:bg-[#1EBE5D] text-[#052e16] font-bold shadow-sm',
+  primary: 'bg-[#2548E8] hover:bg-[#1C3AC2] dark:bg-blue-600 dark:hover:bg-blue-500 text-white shadow-sm hover:shadow-md shadow-blue-600/25',
+  secondary: 'bg-button-secondary border border-control text-primary shadow-btn hover:border-accent-subtle hover:bg-accent-soft hover:text-accent hover:shadow-sm',
+  ghost: 'bg-transparent text-muted hover:bg-accent-soft hover:text-accent',
+  danger: 'bg-rose-600 hover:bg-rose-700 dark:hover:bg-rose-500 text-white shadow-sm hover:shadow-md shadow-rose-600/25',
+  whatsapp: 'bg-[#25D366] hover:bg-[#1DAA55] text-[#052e16] font-bold shadow-sm hover:shadow-md',
 };
 
 export function Button({ variant = 'primary', className = '', children, ...rest }: ButtonProps) {
   return (
     <button
       {...rest}
-      className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${VARIANT_CLASSES[variant]} ${className}`}
+      className={`inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[13px] font-semibold transition-all duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:gap-2 sm:px-3.5 sm:text-sm ${VARIANT_CLASSES[variant]} ${className}`}
     >
       {children}
     </button>

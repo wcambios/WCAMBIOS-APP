@@ -1,22 +1,28 @@
 import {
-  formatDateTimeCL,
+  COUNTRIES,
+  getAmountInputPrompt,
   getAvailableOperations,
+  parseEsCLAmount,
   type CountryCode,
+  type DollarRateType,
   type OperationMode,
   type QuoteResult,
 } from '@wcambios/domain';
 import {
   AppHeader,
   Button,
+  CountryFlag,
   CurrencyInput,
+  ExchangeRateSelector,
   QuoteResultCard,
   SearchableSelect,
   Spinner,
   ThemeProvider,
   ToastProvider,
+  copyToClipboard,
   useToast,
 } from '@wcambios/ui';
-import { RefreshCw, ShieldCheck } from 'lucide-react';
+import { ArrowLeftRight, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { fetchPublicMeta, requestPublicQuote, type PublicMetaResponse } from './services/publicApi.ts';
 
@@ -28,7 +34,8 @@ interface SavedClientState {
   destCode: CountryCode;
   mode: OperationMode;
   amountRaw: string;
-  useOfficialDollar: boolean;
+  dollarType?: DollarRateType;
+  useOfficialDollar?: boolean;
   savedAt: number;
 }
 
@@ -44,15 +51,6 @@ function loadSavedState(): Partial<SavedClientState> {
   }
 }
 
-function parseNumericInput(raw: string): number {
-  if (!raw) return 0;
-  // Support Spanish formatted numbers like 250.000,50 or plain 1000.50
-  const hasComma = raw.includes(',');
-  const cleaned = hasComma ? raw.replace(/\./g, '').replace(',', '.') : raw.replace(/,/g, '.');
-  const num = Number(cleaned);
-  return Number.isFinite(num) && num > 0 ? num : 0;
-}
-
 function ClienteCalculatorView() {
   const { showToast } = useToast();
   const initial = useMemo(() => loadSavedState(), []);
@@ -64,31 +62,37 @@ function ClienteCalculatorView() {
   const [originCode, setOriginCode] = useState<CountryCode>(initial.originCode || 'CL');
   const [destCode, setDestCode] = useState<CountryCode>(initial.destCode || 'VE');
   const [mode, setMode] = useState<OperationMode>(initial.mode || 'SEND_ORIGIN');
-  const [amountRaw, setAmountRaw] = useState<string>(initial.amountRaw || '50000');
-  const [useOfficialDollar, setUseOfficialDollar] = useState<boolean>(initial.useOfficialDollar || false);
+  const [amountRaw, setAmountRaw] = useState<string>(initial.amountRaw || '50.000');
+  const [dollarType, setDollarType] = useState<DollarRateType>(
+    initial.dollarType || (initial.useOfficialDollar ? 'OFFICIAL' : 'PARALLEL'),
+  );
 
   const [quote, setQuote] = useState<QuoteResult | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
 
-  const loadMeta = async () => {
+  const loadMeta = async (notify = false) => {
     setMetaLoading(true);
     setMetaError(null);
     try {
       const data = await fetchPublicMeta();
       setMeta(data);
+      if (notify) showToast('Tasas actualizadas', 'success');
     } catch (err) {
-      setMetaError(err instanceof Error ? err.message : 'Error de conexión');
+      const msg = err instanceof Error ? err.message : 'Error de conexión';
+      setMetaError(msg);
+      if (notify) showToast(msg, 'error');
     } finally {
       setMetaLoading(false);
     }
   };
 
   useEffect(() => {
-    void loadMeta();
+    void loadMeta(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Persist 30-min state
+  // Persistencia de 30 minutos en localStorage
   useEffect(() => {
     try {
       const payload: SavedClientState = {
@@ -96,14 +100,14 @@ function ClienteCalculatorView() {
         destCode,
         mode,
         amountRaw,
-        useOfficialDollar,
+        dollarType,
         savedAt: Date.now(),
       };
       localStorage.setItem(MEMORY_KEY, JSON.stringify(payload));
     } catch {
-      // ignore
+      // ignorar
     }
-  }, [originCode, destCode, mode, amountRaw, useOfficialDollar]);
+  }, [originCode, destCode, mode, amountRaw, dollarType]);
 
   const validDestinations = useMemo(() => {
     if (!meta) return [];
@@ -113,7 +117,6 @@ function ClienteCalculatorView() {
     return meta.destinations.filter((d) => d.code !== originCode && allowedDestCodes.has(d.code));
   }, [meta, originCode]);
 
-  // Keep valid destination & operation on country switch
   useEffect(() => {
     if (validDestinations.length > 0 && !validDestinations.some((d) => d.code === destCode)) {
       setDestCode(validDestinations[0].code);
@@ -128,7 +131,7 @@ function ClienteCalculatorView() {
     }
   }, [availableOps, mode]);
 
-  const numericAmount = useMemo(() => parseNumericInput(amountRaw), [amountRaw]);
+  const numericAmount = useMemo(() => parseEsCLAmount(amountRaw), [amountRaw]);
 
   useEffect(() => {
     if (!meta || originCode === destCode || numericAmount <= 0) {
@@ -168,69 +171,111 @@ function ClienteCalculatorView() {
         ? 'USD'
         : activeDest?.currencyCode || '';
 
+  const amountPrompt = useMemo(() => getAmountInputPrompt(originCode, destCode, mode), [originCode, destCode, mode]);
+
+  const canSwap = useMemo(() => {
+    if (!meta) return false;
+    const destIsOrigin = meta.origins.some((o) => o.code === destCode);
+    const reverseExists = meta.availableRoutes.some((r) => r.originCode === destCode && r.destCode === originCode);
+    return destIsOrigin && reverseExists;
+  }, [meta, originCode, destCode]);
+
+  const handleSwap = () => {
+    if (!canSwap) return;
+    const prevOrigin = originCode;
+    setOriginCode(destCode);
+    setDestCode(prevOrigin);
+  };
+
   const handleCopy = async (text: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast(label, 'success');
-    } catch {
-      showToast('No se pudo copiar al portapapeles', 'error');
-    }
+    const ok = await copyToClipboard(text);
+    if (ok) showToast(label, 'success');
+    else showToast('No se pudo copiar al portapapeles', 'error');
   };
 
   return (
-    <div className="min-h-dvh bg-app pb-10 text-primary">
+    <div className="min-h-dvh bg-app pt-[50px] pb-8 text-primary">
       <AppHeader
         title="WCAMBIOS"
-        subtitle={meta ? `Actualizado: ${formatDateTimeCL(meta.publishedAt)}` : 'Cotizador de Remesas'}
+        onLogoClick={() => void loadMeta(true)}
+        logoSpinning={metaLoading}
+        logoTitle="Tocar logo para actualizar tasas"
         rightSlot={
-          <button
-            type="button"
-            onClick={() => void loadMeta()}
+          <Button
+            variant="secondary"
+            onClick={() => void loadMeta(true)}
             aria-label="Actualizar tasas"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-subtle bg-card-elevated text-muted hover:text-primary"
+            className="min-w-[38px] px-0 text-xs sm:w-auto sm:px-2.5"
           >
-            <RefreshCw className={`h-4 w-4 ${metaLoading ? 'animate-spin' : ''}`} />
-          </button>
+            <RefreshCw className={`h-4 w-4 shrink-0 text-accent ${metaLoading ? 'animate-spin' : ''}`} />
+            <span className="hidden leading-none sm:inline">Recargar</span>
+          </Button>
         }
       />
 
-      <main className="mx-auto max-w-xl space-y-4 px-3 py-5 sm:px-4">
+      <main className="mx-auto max-w-4xl space-y-2.5 p-[5px] sm:space-y-4 sm:px-4 sm:py-4">
         {metaLoading && !meta ? (
           <Spinner label="Conectando con servidor seguro..." />
         ) : metaError ? (
           <div className="space-y-3 rounded-2xl border border-rose-500/30 bg-card p-5 text-center">
             <p className="text-sm font-medium text-rose-400">{metaError}</p>
-            <Button onClick={() => void loadMeta()}>Reintentar</Button>
+            <Button onClick={() => void loadMeta(true)}>Reintentar</Button>
           </div>
         ) : (
           <>
-            <section className="space-y-4 rounded-2xl border border-subtle bg-card p-4 shadow-sm sm:p-5">
-              <div className="grid gap-3 sm:grid-cols-2">
+            <section className="space-y-3 rounded-2xl surface-card p-[5px] sm:space-y-4 sm:p-5">
+              {/* Origen, Swap y Destino en una sola fila también en móvil */}
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-1.5 sm:gap-2.5">
                 <SearchableSelect
-                  label="País Origen (Envías desde)"
+                  label="País Origen"
                   value={originCode}
                   onChange={(val) => setOriginCode(val as CountryCode)}
                   options={(meta?.origins || []).map((o) => ({
                     value: o.code,
+                    icon: <CountryFlag code={o.code} />,
                     label: o.name,
                     sublabel: o.currencyLabel,
                   }))}
                 />
+                <button
+                  type="button"
+                  disabled={!canSwap}
+                  onClick={handleSwap}
+                  title="Invertir origen y destino"
+                  aria-label="Invertir países"
+                  className="mb-0.5 inline-flex min-h-[44px] min-w-[40px] cursor-pointer items-center justify-center rounded-xl border border-control bg-button-secondary text-accent shadow-btn transition hover:border-accent-subtle hover:bg-accent-soft active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 sm:min-w-[44px]"
+                >
+                  <ArrowLeftRight className="h-4 w-4" />
+                </button>
                 <SearchableSelect
-                  label="País Destino (Reciben en)"
+                  label="País Destino"
                   value={destCode}
                   onChange={(val) => setDestCode(val as CountryCode)}
                   options={validDestinations.map((d) => ({
                     value: d.code,
+                    icon: <CountryFlag code={d.code} />,
                     label: d.name,
                     sublabel: d.currencyLabel,
                   }))}
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                  Tipo de Operación
+              {/* Operación: select en móvil, 3 botones en PC */}
+              <div className="sm:hidden">
+                <SearchableSelect
+                  label="TIPO DE OPERACIÓN"
+                  value={mode}
+                  onChange={(val) => setMode(val as OperationMode)}
+                  options={availableOps.map((op) => ({
+                    value: op.mode,
+                    label: op.label,
+                  }))}
+                />
+              </div>
+
+              <div className="hidden space-y-1.5 sm:block">
+                <label className="block text-xs font-semibold uppercase tracking-normal text-muted">
+                  TIPO DE OPERACIÓN
                 </label>
                 <div className="grid grid-cols-1 gap-1.5 rounded-xl bg-input p-1 sm:grid-cols-3">
                   {availableOps.map((op) => {
@@ -243,8 +288,10 @@ function ClienteCalculatorView() {
                           (document.activeElement as HTMLElement | null)?.blur?.();
                           setMode(op.mode);
                         }}
-                        className={`min-h-[42px] rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                          active ? 'bg-card text-accent shadow-xs' : 'text-muted hover:text-primary'
+                        className={`min-h-[42px] rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                          active
+                            ? 'selected-subtle shadow-2xs'
+                            : 'border-transparent text-muted hover:text-primary'
                         }`}
                       >
                         {op.label}
@@ -255,13 +302,24 @@ function ClienteCalculatorView() {
               </div>
 
               <CurrencyInput
-                label="Monto a Cotizar"
+                label={amountPrompt}
                 value={amountRaw}
                 onChange={setAmountRaw}
                 onClear={() => setAmountRaw('')}
+                liveFormat
                 currencyCode={amountCurrencyHint}
-                placeholder="Ej: 50000"
+                placeholder="Ejemplo: 10000"
               />
+
+              {destCode === 'VE' && mode === 'RECEIVE_USD' && (quote || meta?.veDollars) && (
+                <ExchangeRateSelector
+                  value={dollarType}
+                  onChange={setDollarType}
+                  parallelDollar={quote?.parallelDollar ?? meta?.veDollars?.parallel ?? 0}
+                  euroDollar={quote?.euroDollar ?? meta?.veDollars?.euro ?? 0}
+                  officialDollar={quote?.officialDollar ?? meta?.veDollars?.official ?? 0}
+                />
+              )}
             </section>
 
             {quoteLoading && <Spinner label="Calculando cotización oficial..." />}
@@ -273,14 +331,13 @@ function ClienteCalculatorView() {
             {quote && !quoteLoading && (
               <QuoteResultCard
                 quote={quote}
-                useOfficialDollar={useOfficialDollar}
-                onToggleOfficial={setUseOfficialDollar}
+                dollarType={dollarType}
                 onCopy={handleCopy}
               />
             )}
 
             <footer className="flex items-center justify-center gap-1.5 pt-2 text-center text-xs text-muted">
-              <ShieldCheck className="h-4 w-4 text-emerald-500" />
+              <ShieldCheck className="h-4 w-4 text-accent" />
               <span>Tasas calculadas directamente en tiempo real · WCAMBIOS 2.0</span>
             </footer>
           </>

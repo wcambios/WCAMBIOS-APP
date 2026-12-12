@@ -1,3 +1,5 @@
+import { formatNumberEsCL } from './formatters.ts';
+
 export type CarrierType = 'MOVISTAR' | 'DIGITEL' | 'MOVILNET';
 
 export interface MobileRechargePlan {
@@ -53,7 +55,7 @@ export function buildRechargeSlideColumns(
 
     const lines = rows.map((p) => {
       const { finalClp } = calculateMobileRechargeCLP(p.amountBs, clVeRate, p.fixedMarkupClp, p.roundStepClp);
-      return `${p.amountBs} - ${finalClp}`;
+      return `${formatNumberEsCL(p.amountBs, 0, 0)} - ${formatNumberEsCL(finalClp, 0, 0)}`;
     });
     result[carrier] = ['BS  -  CLP', ...lines].join('\n');
   }

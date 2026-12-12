@@ -87,18 +87,25 @@ async function renderToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
 }
 
 export async function generateAllSixFlyers(data: FlyersPayloadData): Promise<GeneratedFlyerItem[]> {
+  if (document.fonts?.load) {
+    await Promise.all([
+      document.fonts.load('700 32px Montserrat'),
+      document.fonts.load('800 48px Montserrat'),
+      document.fonts.load('900 56px Montserrat'),
+    ]);
+  }
   if (document.fonts?.ready) {
     await document.fonts.ready;
   }
 
   const results: GeneratedFlyerItem[] = [];
   const TITLE_MAP: Record<string, string> = {
-    chile: 'Tasa Chile',
-    venezuela: 'Tasa Venezuela',
-    colombia: 'Tasa Colombia',
-    peru: 'Tasa Perú',
-    'recarga-venezuela': 'Recarga Venezuela',
-    'a-venezuela': 'Publicidad a Venezuela',
+    chile: 'Enviando desde Chile',
+    venezuela: 'Enviando desde Venezuela',
+    colombia: 'Enviando desde Colombia',
+    peru: 'Enviando desde Perú',
+    'a-venezuela': 'Tasas a Venezuela',
+    'recarga-venezuela': 'Recarga celular Chile a Venezuela',
   };
 
   for (const cf of data.countryFlyers) {
@@ -207,7 +214,7 @@ export async function generateAllSixFlyers(data: FlyersPayloadData): Promise<Gen
     const panels = [
       { x: 0, label: 'COLOMBIA A VENEZUELA', rate: data.aVenezuelaSlide.formatted.CO_VE },
       { x: 14290200, label: 'CHILE A VENEZUELA', rate: data.aVenezuelaSlide.formatted.CL_VE },
-      { x: 28572300, label: 'PERU A VENEZUELA', rate: data.aVenezuelaSlide.formatted.PE_VE },
+      { x: 28572300, label: 'PERÚ A VENEZUELA', rate: data.aVenezuelaSlide.formatted.PE_VE },
     ];
     for (const p of panels) {
       drawBoxText(ctx, p.label, p.x, 14409425, 14282100, 2200000, {
