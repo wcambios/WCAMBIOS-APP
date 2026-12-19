@@ -54,7 +54,7 @@ function EquivBadge({ text, tone, onClick }: EquivBadgeProps) {
       type="button"
       onClick={onClick}
       title="Tocar para copiar equivalente"
-      className={`flex w-full cursor-pointer items-center justify-between gap-1 rounded-lg px-1.5 py-1 text-left transition active:scale-[0.99] sm:px-2 sm:py-1.5 ${
+      className={`flex w-full cursor-pointer items-center justify-between gap-1 rounded px-1.5 py-1 text-left transition active:scale-[0.99] sm:px-2 sm:py-1.5 ${
         isRose
           ? 'bg-rose-500/15 hover:bg-rose-500/25 dark:bg-rose-500/20 dark:hover:bg-rose-500/30'
           : 'bg-blue-500/15 hover:bg-blue-500/25 dark:bg-blue-500/20 dark:hover:bg-blue-500/30'
@@ -98,7 +98,7 @@ function VeReceiveColumn({
 
   return (
     <div
-      className={`flex flex-col justify-between space-y-2 rounded-xl border p-2 sm:p-3.5 ${
+      className={`flex flex-col justify-between space-y-2 rounded-md border p-2 sm:p-3.5 ${
         isPm ? 'border-rose-500/40 bg-rose-500/8' : 'border-blue-500/40 bg-accent-soft'
       }`}
     >
@@ -221,13 +221,13 @@ export function QuoteResultCard({
     `Si el destino es Pago Móvil u otros bancos y deseas que reciban los *${directFormatted} Bolívares* completos, debes transferirnos *${pmPayMsgFormatted} ${quote.originCurrencyCode}* para cubrir la comisión del 0,3% cobrada por el banco.`;
 
   return (
-    <div className="space-y-2.5 rounded-2xl surface-card p-[5px] sm:space-y-3.5 sm:p-5">
+    <div className="space-y-2.5 rounded-lg surface-card p-[5px] sm:space-y-3.5 sm:p-5">
       {/* Tarjeta 1: Tú envías / pagas */}
       <button
         type="button"
         onClick={() => copyText(payFormatted, '¡Monto a pagar copiado!')}
         title="Tocar para copiar monto numérico"
-        className="relative w-full cursor-pointer rounded-xl border border-amber-500/40 bg-amber-500/10 p-2 text-center transition hover:border-amber-500/70 active:scale-[0.99] sm:p-3"
+        className="relative w-full cursor-pointer rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-center transition hover:border-amber-500/70 active:scale-[0.99] sm:p-3"
       >
         <div className="flex items-center justify-center gap-1.5 pr-5 pl-5 text-[11px] font-bold uppercase tracking-normal text-amber-600 dark:text-amber-400">
           <span aria-hidden="true" className="text-xs leading-none sm:hidden">
@@ -276,7 +276,7 @@ export function QuoteResultCard({
             type="button"
             onClick={() => copyText(avisoCopyText, '¡Aviso Pago Móvil copiado!')}
             title="Tocar para copiar aviso completo"
-            className="w-full cursor-pointer rounded-xl border border-subtle bg-input/70 p-2.5 text-left transition hover:border-accent-subtle active:scale-[0.99] sm:p-3.5"
+            className="w-full cursor-pointer rounded-md border border-subtle bg-input/70 p-2.5 text-left transition hover:border-accent-subtle active:scale-[0.99] sm:p-3.5"
           >
             <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold uppercase tracking-normal text-primary">
               <div className="flex min-w-0 items-center gap-1.5">
@@ -303,7 +303,7 @@ export function QuoteResultCard({
         </>
       ) : (
         /* Tarjeta 2 (destinos no Venezuela): bancos dinámicos + monto + equivalentes si aplica */
-        <div className="space-y-2 rounded-xl border border-blue-500/40 bg-accent-soft p-2.5 sm:p-3.5">
+        <div className="space-y-2 rounded-md border border-blue-500/40 bg-accent-soft p-2.5 sm:p-3.5">
           <button
             type="button"
             onClick={() => copyText(directFormatted, '¡Monto a recibir copiado!')}

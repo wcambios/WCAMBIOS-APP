@@ -36,7 +36,7 @@ function DetailBadge({ label, value, subtext, accent = false, onClick }: DetailB
       type="button"
       onClick={onClick}
       title={`Tocar para copiar ${label.toLowerCase()}`}
-      className="flex w-full cursor-pointer items-start justify-between gap-2 rounded-lg bg-blue-500/10 px-2 py-1.5 text-left transition hover:bg-blue-500/18 active:scale-[0.99] dark:bg-blue-500/15 dark:hover:bg-blue-500/25 sm:px-2.5"
+      className="flex w-full cursor-pointer items-start justify-between gap-2 rounded bg-blue-500/10 px-2 py-1.5 text-left transition hover:bg-blue-500/18 active:scale-[0.99] dark:bg-blue-500/15 dark:hover:bg-blue-500/25 sm:px-2.5"
     >
       <div className="min-w-0 flex-1">
         <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">{label}</div>
@@ -116,7 +116,7 @@ export function QuoteDetailsCard({ quote, onCopy }: QuoteDetailsCardProps) {
     dollarItems.length >= 3 ? 'grid-cols-1 sm:grid-cols-3' : dollarItems.length === 2 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1';
 
   return (
-    <div className="space-y-2 rounded-xl border border-subtle bg-input/70 p-2 text-xs sm:p-3">
+    <div className="space-y-2 rounded-md border border-subtle bg-input/70 p-2 text-xs sm:p-3">
       <div className="flex items-center gap-1 px-0.5 text-[10px] font-bold uppercase tracking-wide text-muted">
         <span aria-hidden="true" className="text-xs leading-none sm:hidden">📌</span>
         <span>DETALLES DE TASAS</span>

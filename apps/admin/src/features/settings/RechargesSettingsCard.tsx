@@ -1,13 +1,10 @@
 import {
   calculateMobileRechargeCLP,
   formatNumberEsCL,
-  formatNumberInputEsCL,
-  formatValueForEsCLInput,
-  parseEsCLNumber,
   type CarrierType,
   type MobileRechargePlan,
 } from '@wcambios/domain';
-import { Button, Input, SectionCard } from '@wcambios/ui';
+import { Button, Checkbox, IconButton, NumericInput, SectionCard, SubCard } from '@wcambios/ui';
 import { ArrowDown, ArrowUp, Plus, Save, Smartphone, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
@@ -78,6 +75,9 @@ export function RechargesSettingsCard({
     <SectionCard
       title="Recargas Móviles Venezuela"
       icon={<Smartphone className="h-4 w-4 shrink-0 text-accent" />}
+      actionsAlign="end"
+      className="flex min-h-0 flex-1 flex-col"
+      bodyClassName="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden p-[5px] sm:gap-2 sm:p-2.5"
       subtitle={
         <span className="tabular-nums">
           Calculado con tasa CL→VE actual: <strong className="text-accent">{formatNumberEsCL(clVeRate, 2, 4)}</strong>
@@ -94,7 +94,7 @@ export function RechargesSettingsCard({
         </>
       }
     >
-      <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-subtle bg-input p-1">
+      <div className="grid shrink-0 grid-cols-3 gap-1.5 rounded-md border border-subtle bg-input p-1">
         {CARRIERS.map((carrier) => {
           const countInFlyer = plans.filter((p) => p.carrier === carrier && p.showInFlyer).length;
           const active = activeCarrier === carrier;
@@ -103,7 +103,7 @@ export function RechargesSettingsCard({
               key={carrier}
               type="button"
               onClick={() => setActiveCarrier(carrier)}
-              className={`min-h-[38px] cursor-pointer rounded-lg border px-2 text-xs font-bold transition ${
+              className={`min-h-[36px] cursor-pointer rounded border px-2 text-xs font-bold transition ${
                 active ? 'selected-subtle shadow-btn' : 'border-transparent text-muted hover:bg-card hover:text-primary'
               }`}
             >
@@ -113,104 +113,103 @@ export function RechargesSettingsCard({
         })}
       </div>
 
-      <div className="max-h-80 space-y-2.5 overflow-y-auto pr-1">
+      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain pr-0.5 sm:space-y-2">
         {carrierPlans.map(({ plan, globalIdx }, pos) => {
           const clp = calculateMobileRechargeCLP(plan.amountBs, clVeRate, plan.fixedMarkupClp, plan.roundStepClp);
           return (
-            <div
+            <SubCard
               key={`${plan.carrier}-${globalIdx}`}
-              className="overflow-hidden rounded-xl surface-subcard text-xs"
-            >
-              <div className="surface-subcard-header flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+              className="text-xs"
+              headerClassName="flex-wrap"
+              bodyClassName="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-1.5 p-[5px] sm:p-2"
+              headerLeft={
                 <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
+                  <IconButton
+                    variant="secondary"
+                    size="xs"
                     disabled={pos === 0}
                     onClick={() => handleMove(pos, -1)}
                     aria-label="Subir"
-                    className="cursor-pointer rounded-lg border border-control bg-button-secondary p-1 text-muted shadow-btn transition hover:border-accent-subtle hover:bg-accent-soft hover:text-accent disabled:cursor-not-allowed disabled:opacity-30"
                   >
                     <ArrowUp className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
+                  </IconButton>
+                  <IconButton
+                    variant="secondary"
+                    size="xs"
                     disabled={pos === carrierPlans.length - 1}
                     onClick={() => handleMove(pos, 1)}
                     aria-label="Bajar"
-                    className="cursor-pointer rounded-lg border border-control bg-button-secondary p-1 text-muted shadow-btn transition hover:border-accent-subtle hover:bg-accent-soft hover:text-accent disabled:cursor-not-allowed disabled:opacity-30"
                   >
                     <ArrowDown className="h-3.5 w-3.5" />
-                  </button>
+                  </IconButton>
                   <span className="font-extrabold text-primary">{plan.carrier}</span>
                 </div>
-
-                <div className="flex items-center gap-2 tabular-nums">
+              }
+              headerRight={
+                <div className="flex items-center gap-1.5 tabular-nums sm:gap-2">
                   <span className="text-[11px] text-muted">Base: {formatNumberEsCL(clp.baseClp, 0, 0)}</span>
                   <span className="font-extrabold text-accent">{formatNumberEsCL(clp.finalClp, 0, 0)} CLP</span>
                   <span className="rounded border border-subtle bg-card px-1.5 py-0.5 text-[10px] font-bold text-muted">
                     +{formatNumberEsCL(clp.profitPct * 100, 1, 1)}%
                   </span>
-                  <button
-                    type="button"
+                  <IconButton
+                    variant="dangerSoft"
+                    size="xs"
                     onClick={() => handleDelete(globalIdx)}
                     aria-label="Eliminar plan"
-                    className="cursor-pointer rounded-lg p-1 text-rose-500 transition hover:bg-rose-500/15"
+                    className="border-transparent"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  </IconButton>
+                </div>
+              }
+            >
+              <div className="block text-[10px] leading-tight text-muted">
+                <div>Bs</div>
+                <div className="mt-0.5">
+                  <NumericInput
+                    min={0}
+                    step={50}
+                    decimals={0}
+                    ariaLabel={`Bolívares ${plan.carrier} ${pos + 1}`}
+                    value={plan.amountBs}
+                    onChange={(val) => updateAt(globalIdx, { amountBs: val })}
+                  />
                 </div>
               </div>
-
-              <div className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2 p-[5px] sm:p-2.5">
-                <label className="text-[10px] text-muted">
-                  Bs
-                  <Input
-                    type="text"
-                    inputMode="numeric"
-                    value={formatValueForEsCLInput(plan.amountBs, 0)}
-                    onChange={(e) => {
-                      const val = parseEsCLNumber(formatNumberInputEsCL(e.target.value, 0)) ?? 0;
-                      updateAt(globalIdx, { amountBs: val });
-                    }}
-                    className="mt-0.5 text-xs sm:text-xs"
+              <div className="block text-[10px] leading-tight text-muted">
+                <div>Markup CLP</div>
+                <div className="mt-0.5">
+                  <NumericInput
+                    min={0}
+                    step={50}
+                    decimals={0}
+                    ariaLabel={`Markup CLP ${plan.carrier} ${pos + 1}`}
+                    value={plan.fixedMarkupClp}
+                    onChange={(val) => updateAt(globalIdx, { fixedMarkupClp: val })}
                   />
-                </label>
-                <label className="text-[10px] text-muted">
-                  Markup CLP
-                  <Input
-                    type="text"
-                    inputMode="numeric"
-                    value={formatValueForEsCLInput(plan.fixedMarkupClp, 0)}
-                    onChange={(e) => {
-                      const val = parseEsCLNumber(formatNumberInputEsCL(e.target.value, 0)) ?? 0;
-                      updateAt(globalIdx, { fixedMarkupClp: val });
-                    }}
-                    className="mt-0.5 text-xs sm:text-xs"
-                  />
-                </label>
-                <label className="text-[10px] text-muted">
-                  Paso CLP
-                  <Input
-                    type="text"
-                    inputMode="numeric"
-                    value={formatValueForEsCLInput(plan.roundStepClp, 0)}
-                    onChange={(e) => {
-                      const val = Math.max(1, parseEsCLNumber(formatNumberInputEsCL(e.target.value, 0)) ?? 100);
-                      updateAt(globalIdx, { roundStepClp: val });
-                    }}
-                    className="mt-0.5 text-xs sm:text-xs"
-                  />
-                </label>
-                <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1 px-1 text-[11px] font-semibold text-muted hover:text-primary">
-                  <input
-                    type="checkbox"
-                    checked={plan.showInFlyer}
-                    onChange={(e) => updateAt(globalIdx, { showInFlyer: e.target.checked })}
-                  />
-                  <span>Flyer</span>
-                </label>
+                </div>
               </div>
-            </div>
+              <div className="block text-[10px] leading-tight text-muted">
+                <div>Paso CLP</div>
+                <div className="mt-0.5">
+                  <NumericInput
+                    min={1}
+                    step={50}
+                    decimals={0}
+                    ariaLabel={`Paso CLP ${plan.carrier} ${pos + 1}`}
+                    value={plan.roundStepClp}
+                    onChange={(val) => updateAt(globalIdx, { roundStepClp: Math.max(1, val) })}
+                  />
+                </div>
+              </div>
+              <Checkbox
+                label="Flyer"
+                checked={plan.showInFlyer}
+                onChange={(e) => updateAt(globalIdx, { showInFlyer: e.target.checked })}
+                labelClassName="min-h-[36px] gap-1 px-1"
+              />
+            </SubCard>
           );
         })}
         {carrierPlans.length === 0 && (

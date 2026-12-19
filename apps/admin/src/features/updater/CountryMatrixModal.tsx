@@ -2,14 +2,13 @@ import {
   CALCULATOR_ORIGINS,
   calculateRouteMetrics,
   formatNumberEsCL,
-  formatNumberInputEsCL,
   formatValueForEsCLInput,
   parseEsCLNumber,
   sortRoutesForOrigin,
   type CountryCode,
 } from '@wcambios/domain';
-import { Button, CountryFlag, Input, Modal, useToast } from '@wcambios/ui';
-import { Eraser, Send, SlidersHorizontal, X } from 'lucide-react';
+import { Button, CountryFlag, Modal, NumericInput, useToast } from '@wcambios/ui';
+import { Eraser, Send, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { PinModal } from '../../components/PinModal.tsx';
 import { adminApi } from '../../services/adminApi.ts';
@@ -29,25 +28,6 @@ function PublishCalcIcon() {
       <path d="M11,20V11.85l-2.6,2.6L7,13l5-5l5,5l-1.4,1.45L13,11.85V20H11ZM4,9V6Q4,5.18 4.59,4.59T6,4H18q0.82,0 1.41,0.59Q20,5.18 20,6V9H18V6H6V9H4Z" />
     </svg>
   );
-}
-
-/** Limita % individual a máximo 4 dígitos y una coma decimal (ej: 15,55). */
-function formatIndivPctLimited(raw: string): string {
-  const formatted = formatNumberInputEsCL(raw, 2);
-  const digitsOnly = formatted.replace(/[^\d]/g, '');
-  if (digitsOnly.length <= 4) return formatted;
-  let kept = '';
-  let count = 0;
-  for (const ch of formatted) {
-    if (/\d/.test(ch)) {
-      if (count >= 4) break;
-      count += 1;
-      kept += ch;
-    } else if (ch === ',') {
-      kept += ch;
-    }
-  }
-  return kept;
 }
 
 interface CountryMatrixModalProps {
@@ -93,7 +73,7 @@ export function CountryMatrixModal({
     ).map((r) => ({
       id: r.id,
       dest_code: r.dest_code,
-      individualProfitPctText: formatIndivPctLimited(formatValueForEsCLInput(r.individual_profit_pct * 100, 2)),
+      individualProfitPctText: formatValueForEsCLInput(r.individual_profit_pct * 100, 2),
       decimals: r.decimals,
       manualRateText: r.manual_rate !== null ? formatValueForEsCLInput(r.manual_rate, 8) : '',
       published_rate: r.published_rate,
@@ -173,7 +153,7 @@ export function CountryMatrixModal({
             variant="danger"
             disabled={saving}
             onClick={handleClearCountryManuals}
-            className="h-full min-h-[38px] items-center justify-center gap-1.5 px-2 py-1 text-left text-xs leading-[1.15] sm:px-3"
+            className="h-full min-h-[36px] items-center justify-center gap-1.5 px-2 py-1 text-left text-xs leading-[1.15] sm:px-3"
           >
             <Eraser className="h-4 w-4 shrink-0" />
             <span>
@@ -186,7 +166,7 @@ export function CountryMatrixModal({
             variant="secondary"
             disabled={saving}
             onClick={() => void handleSave(false)}
-            className="h-full min-h-[38px] items-center justify-center gap-1.5 px-2 py-1 text-left text-xs leading-[1.15] sm:px-3"
+            className="h-full min-h-[36px] items-center justify-center gap-1.5 px-2 py-1 text-left text-xs leading-[1.15] sm:px-3"
           >
             <SaveDraftIcon />
             <span>
@@ -203,7 +183,7 @@ export function CountryMatrixModal({
             <Button
               disabled={saving}
               onClick={() => setPinModalOpen(true)}
-              className="h-full min-h-[38px] items-center justify-center gap-1.5 px-2 py-1 text-left text-xs leading-[1.15] sm:px-3"
+              className="h-full min-h-[36px] items-center justify-center gap-1.5 px-2 py-1 text-left text-xs leading-[1.15] sm:px-3"
             >
               <PublishCalcIcon />
               <span>
@@ -217,18 +197,24 @@ export function CountryMatrixModal({
       }
     >
       <div className="space-y-1.5 sm:space-y-2">
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-subtle bg-card-elevated/60 p-[5px] sm:p-2.5">
-          <label className="min-w-0 flex-1 text-xs font-semibold text-muted">
+        <div className="flex items-center justify-between gap-2 rounded-md border border-subtle bg-card-elevated/60 p-[5px] sm:p-2.5">
+          <div className="min-w-0 flex-1 text-xs font-semibold text-muted">
             <span className="block">% Ganancia General (sobrescribe % indiv.)</span>
-            <Input
-              type="text"
-              inputMode="decimal"
-              value={generalProfitText}
-              onChange={(e) => setGeneralProfitText(formatNumberInputEsCL(e.target.value, 4))}
-              placeholder="Opcional (ej: 6,0)"
-              className="mt-1 max-w-[176px]"
-            />
-          </label>
+            <div className="mt-1 max-w-[186px]">
+              <NumericInput
+                mode="es-CL"
+                min={0}
+                max={99}
+                step={0.5}
+                maxDecimals={4}
+                suffix="%"
+                placeholder="Opcional (6,0)"
+                ariaLabel="Porcentaje ganancia general"
+                value={generalProfitText}
+                onChange={setGeneralProfitText}
+              />
+            </div>
+          </div>
           <div className="shrink-0 text-right tabular-nums">
             <div className="text-xs font-semibold text-muted">Compra USDT:</div>
             <div className="text-sm font-bold text-muted">
@@ -276,7 +262,7 @@ export function CountryMatrixModal({
             return (
               <div
                 key={r.id}
-                className={`overflow-hidden rounded-xl surface-subcard text-xs ${
+                className={`overflow-hidden rounded-md surface-subcard text-xs ${
                   manualParsed !== null ? 'border-accent-subtle' : ''
                 }`}
               >
@@ -311,7 +297,7 @@ export function CountryMatrixModal({
                 </div>
 
                 <div className="space-y-1.5 p-[5px] sm:p-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-subtle bg-input/70 px-2 py-1 text-[11px] tabular-nums text-muted">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-subtle bg-input/70 px-2 py-1 text-[11px] tabular-nums text-muted">
                     <span>
                       Tasa Auto:{' '}
                       <strong className="text-primary">
@@ -328,78 +314,65 @@ export function CountryMatrixModal({
                     </span>
                   </div>
 
-                  {/* Fila 1/4 % Indiv. + 1/4 Decimales + 1/2 Tasa Manual */}
-                  <div className="grid grid-cols-4 items-end gap-1.5 sm:gap-2">
-                    <label className="col-span-1 text-[11px] text-muted">
-                      <span className="block whitespace-nowrap">% Indiv. {generalProfitDecimal !== null ? '(Gral.)' : ''}</span>
-                      <Input
-                        type="text"
-                        inputMode="decimal"
+                  {/* Fila % Indiv. + Decimales + Tasa Manual (NumericInput unificado con X y flechas) */}
+                  <div className="grid grid-cols-[1.15fr_0.95fr_1.9fr] items-end gap-1.5 sm:grid-cols-4 sm:gap-2">
+                    <div className="text-[11px] text-muted">
+                      <div className="mb-1 whitespace-nowrap">% Indiv. {generalProfitDecimal !== null ? '(Gral.)' : ''}</div>
+                      <NumericInput
+                        mode="es-CL"
+                        min={0}
+                        max={99}
+                        step={0.5}
+                        maxDecimals={2}
+                        maxDigits={4}
                         maxLength={5}
+                        suffix="%"
                         disabled={generalProfitDecimal !== null}
+                        ariaLabel={`Porcentaje individual ${r.dest_code}`}
                         value={r.individualProfitPctText}
-                        onChange={(e) => {
-                          const formatted = formatIndivPctLimited(e.target.value);
+                        onChange={(formatted) =>
                           setRows((prev) =>
                             prev.map((item, i) =>
                               i === idx ? { ...item, individualProfitPctText: formatted } : item,
                             ),
-                          );
-                        }}
-                        className="mt-1 px-1.5 text-center"
-                      />
-                    </label>
-                    <label className="col-span-1 text-[11px] text-muted">
-                      <span className="block whitespace-nowrap">Decimales</span>
-                      <Input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={1}
-                        value={String(r.decimals)}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) => {
-                          const digit = e.target.value.replace(/\D/g, '').slice(0, 1);
-                          const num = digit === '' ? 0 : Math.min(8, Number(digit));
-                          setRows((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, decimals: num } : item)),
-                          );
-                        }}
-                        className="mt-1 px-1.5 text-center"
-                      />
-                    </label>
-                    <label className="col-span-2 text-[11px] text-muted">
-                      <span>Tasa Manual</span>
-                      <Input
-                        type="text"
-                        inputMode="decimal"
-                        value={r.manualRateText}
-                        onChange={(e) => {
-                          const formatted = formatNumberInputEsCL(e.target.value, 8);
-                          setRows((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, manualRateText: formatted } : item)),
-                          );
-                        }}
-                        placeholder="Auto"
-                        containerClassName="mt-1"
-                        endAdornment={
-                          r.manualRateText.trim() !== '' ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setRows((prev) =>
-                                  prev.map((item, i) => (i === idx ? { ...item, manualRateText: '' } : item)),
-                                )
-                              }
-                              title="Borrar tasa manual de esta fila"
-                              aria-label="Borrar tasa manual de fila"
-                              className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-rose-500/15 text-rose-500 transition hover:bg-rose-500/25"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          ) : undefined
+                          )
                         }
                       />
-                    </label>
+                    </div>
+                    <div className="text-[11px] text-muted">
+                      <div className="mb-1 whitespace-nowrap">Decimales</div>
+                      <NumericInput
+                        min={0}
+                        max={8}
+                        step={1}
+                        decimals={0}
+                        maxLength={1}
+                        ariaLabel={`Decimales ${r.dest_code}`}
+                        value={r.decimals}
+                        onChange={(num) =>
+                          setRows((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, decimals: num } : item)),
+                          )
+                        }
+                      />
+                    </div>
+                    <div className="sm:col-span-2 text-[11px] text-muted">
+                      <div className="mb-1">Tasa Manual</div>
+                      <NumericInput
+                        mode="es-CL"
+                        min={0}
+                        step={0.01}
+                        maxDecimals={8}
+                        placeholder="Auto"
+                        ariaLabel={`Tasa manual ${r.dest_code}`}
+                        value={r.manualRateText}
+                        onChange={(formatted) =>
+                          setRows((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, manualRateText: formatted } : item)),
+                          )
+                        }
+                      />
+                    </div>
                   </div>
                 </div>
               </div>

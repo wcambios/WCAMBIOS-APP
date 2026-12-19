@@ -254,8 +254,13 @@ export function MathPadModal({ open, onClose, onInjectAmount }: MathPadModalProp
     const resEl = resultBoxRef.current;
     if (resEl) {
       if (calcState.justEqualed && lastEvaluatedExpr) {
-        resEl.style.fontSize = '18px';
+        let exprFont = 15;
         resEl.style.whiteSpace = 'pre-wrap';
+        resEl.style.fontSize = `${exprFont}px`;
+        while (resEl.scrollHeight > resEl.clientHeight && exprFont > 11) {
+          exprFont -= 1;
+          resEl.style.fontSize = `${exprFont}px`;
+        }
       } else {
         let resFont = 30;
         resEl.style.whiteSpace = 'nowrap';
@@ -395,8 +400,12 @@ export function MathPadModal({ open, onClose, onInjectAmount }: MathPadModalProp
   };
 
   const handleCopyDisplay = async () => {
-    const val = liveEval !== null ? formatNumberEsCL(liveEval, 0, 8) : displayExpr;
-    if (!val) return;
+    const resultText = liveEval !== null ? formatNumberEsCL(liveEval, 0, 8) : displayExpr;
+    if (!resultText) return;
+    const val =
+      calcState.justEqualed && lastEvaluatedExpr
+        ? `${lastEvaluatedExpr} = ${resultText}`
+        : resultText;
     const ok = await copyToClipboard(val);
     if (ok) {
       setCopiedFlash(true);
@@ -449,7 +458,7 @@ export function MathPadModal({ open, onClose, onInjectAmount }: MathPadModalProp
       <div className="space-y-2.5">
         {/* Doble pantalla con cursor móvil y auto-escalado continuo */}
         <div
-          className="overflow-hidden rounded-2xl border border-subtle bg-input shadow-inner"
+          className="overflow-hidden rounded-lg border border-subtle bg-input shadow-inner"
           onPointerDown={(e) => {
             if (e.target !== displayRef.current && !displayRef.current?.contains(e.target as Node)) {
               e.preventDefault();
@@ -497,12 +506,12 @@ export function MathPadModal({ open, onClose, onInjectAmount }: MathPadModalProp
             </span>
             <div
               ref={resultBoxRef}
-              className={`max-h-[56px] min-w-0 flex-1 overflow-y-auto break-all text-right leading-[1.2] font-extrabold tabular-nums ${
+              className={`max-h-[56px] min-w-0 flex-1 overflow-y-auto break-all text-right leading-[1.2] font-extrabold tabular-nums [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
                 isNegative ? 'text-rose-300' : 'text-white'
               }`}
             >
               {calcState.justEqualed && lastEvaluatedExpr ? (
-                <span className="rounded-lg bg-white/10 px-2 py-0.5 text-sm font-bold">
+                <span className="inline-block max-w-full rounded bg-white/10 px-2 py-0.5 font-bold">
                   {renderColoredTokens(lastEvaluatedExpr)}
                 </span>
               ) : (
@@ -518,7 +527,7 @@ export function MathPadModal({ open, onClose, onInjectAmount }: MathPadModalProp
             type="button"
             onPointerDown={(e) => e.preventDefault()}
             onClick={() => void handlePaste()}
-            className="flex min-h-[42px] cursor-pointer touch-manipulation select-none items-center justify-center gap-1 rounded-xl border border-control bg-button-secondary text-xs font-bold text-primary shadow-btn transition hover:border-accent-subtle hover:bg-accent-soft active:scale-95"
+            className="flex min-h-[42px] cursor-pointer touch-manipulation select-none items-center justify-center gap-1 rounded-md border border-control bg-button-secondary text-xs font-bold text-primary shadow-btn transition hover:border-accent-subtle hover:bg-accent-soft active:scale-95"
           >
             <ClipboardPaste className="h-3.5 w-3.5 text-accent" />
             Pegar
@@ -527,7 +536,7 @@ export function MathPadModal({ open, onClose, onInjectAmount }: MathPadModalProp
             type="button"
             onPointerDown={(e) => e.preventDefault()}
             onClick={() => setShowHistory((v) => !v)}
-            className={`flex min-h-[42px] cursor-pointer touch-manipulation select-none items-center justify-center gap-1 rounded-xl border text-xs font-bold shadow-btn transition active:scale-95 ${
+            className={`flex min-h-[42px] cursor-pointer touch-manipulation select-none items-center justify-center gap-1 rounded-md border text-xs font-bold shadow-btn transition active:scale-95 ${
               showHistory
                 ? 'selected-subtle'
                 : 'border-control bg-button-secondary text-primary hover:border-accent-subtle hover:bg-accent-soft'
@@ -552,7 +561,7 @@ export function MathPadModal({ open, onClose, onInjectAmount }: MathPadModalProp
             onPointerLeave={stopBackspaceHold}
             onPointerCancel={stopBackspaceHold}
             aria-label="Retroceso"
-            className="col-span-2 flex min-h-[42px] cursor-pointer touch-manipulation select-none items-center justify-center gap-1.5 rounded-xl border border-control bg-button-secondary text-xs font-bold text-primary shadow-btn transition hover:border-rose-500/40 hover:bg-rose-500/10 active:scale-95"
+            className="col-span-2 flex min-h-[42px] cursor-pointer touch-manipulation select-none items-center justify-center gap-1.5 rounded-md border border-control bg-button-secondary text-xs font-bold text-primary shadow-btn transition hover:border-rose-500/40 hover:bg-rose-500/10 active:scale-95"
           >
             <Delete className="h-4 w-4" />
             Borrar
@@ -577,7 +586,7 @@ export function MathPadModal({ open, onClose, onInjectAmount }: MathPadModalProp
               {history.map((h) => (
                 <div
                   key={h.id}
-                  className="space-y-1.5 rounded-xl surface-subcard p-2.5 text-xs"
+                  className="space-y-1.5 rounded-md surface-subcard p-2.5 text-xs"
                 >
                   <button
                     type="button"
@@ -597,7 +606,7 @@ export function MathPadModal({ open, onClose, onInjectAmount }: MathPadModalProp
                         const ok = await copyToClipboard(`${h.expr} = ${h.result}`);
                         showToast(ok ? 'Operación + resultado copiado' : 'No se pudo copiar', ok ? 'success' : 'error');
                       }}
-                      className="cursor-pointer rounded-lg bg-input px-2 py-1 text-[10px] font-semibold text-muted transition hover:text-primary"
+                      className="cursor-pointer rounded bg-input px-2 py-1 text-[10px] font-semibold text-muted transition hover:text-primary"
                     >
                       Op+Res
                     </button>
@@ -607,7 +616,7 @@ export function MathPadModal({ open, onClose, onInjectAmount }: MathPadModalProp
                         const ok = await copyToClipboard(h.expr);
                         showToast(ok ? 'Operación copiada' : 'No se pudo copiar', ok ? 'success' : 'error');
                       }}
-                      className="cursor-pointer rounded-lg bg-input px-2 py-1 text-[10px] font-semibold text-muted transition hover:text-primary"
+                      className="cursor-pointer rounded bg-input px-2 py-1 text-[10px] font-semibold text-muted transition hover:text-primary"
                     >
                       Operación
                     </button>
@@ -617,7 +626,7 @@ export function MathPadModal({ open, onClose, onInjectAmount }: MathPadModalProp
                         const ok = await copyToClipboard(h.result);
                         showToast(ok ? 'Resultado copiado' : 'No se pudo copiar', ok ? 'success' : 'error');
                       }}
-                      className="cursor-pointer rounded-lg bg-accent-soft px-2 py-1 text-[10px] font-semibold text-accent"
+                      className="cursor-pointer rounded bg-accent-soft px-2 py-1 text-[10px] font-semibold text-accent"
                     >
                       Resultado
                     </button>
@@ -625,7 +634,7 @@ export function MathPadModal({ open, onClose, onInjectAmount }: MathPadModalProp
                       type="button"
                       onClick={() => setConfirmDeleteId(h.id)}
                       aria-label="Eliminar registro"
-                      className="cursor-pointer rounded-lg px-1.5 py-1 text-rose-500 transition hover:bg-rose-500/10"
+                      className="cursor-pointer rounded px-1.5 py-1 text-rose-500 transition hover:bg-rose-500/10"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -649,7 +658,7 @@ export function MathPadModal({ open, onClose, onInjectAmount }: MathPadModalProp
                     e.preventDefault();
                     handleKey(k);
                   }}
-                  className={`min-h-[48px] cursor-pointer touch-manipulation select-none rounded-xl text-base font-bold tabular-nums transition active:scale-95 ${
+                  className={`min-h-[48px] cursor-pointer touch-manipulation select-none rounded-md text-base font-bold tabular-nums transition active:scale-95 ${
                     isEq
                       ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30 hover:bg-blue-500'
                       : isClear

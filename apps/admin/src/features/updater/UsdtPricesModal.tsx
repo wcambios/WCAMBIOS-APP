@@ -7,7 +7,7 @@ import {
   parseEsCLNumber,
   type CountryCode,
 } from '@wcambios/domain';
-import { Button, CountryFlag, Input, Modal, useToast } from '@wcambios/ui';
+import { Button, CountryFlag, Modal, NumericInput, useToast } from '@wcambios/ui';
 import { DollarSign, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { adminApi } from '../../services/adminApi.ts';
@@ -135,41 +135,57 @@ export function UsdtPricesModal({ open, onClose, countries, onSaved }: UsdtPrice
       maxWidthClass="max-w-2xl"
       footer={
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose} className="min-h-[40px]">
+          <Button variant="secondary" onClick={onClose}>
             Cancelar
           </Button>
-          <Button onClick={() => void handleSave()} disabled={saving} className="min-h-[40px]">
+          <Button onClick={() => void handleSave()} disabled={saving}>
             {saving ? 'Guardando...' : 'Guardar USDT y Recalcular'}
           </Button>
         </div>
       }
     >
-      <div className="space-y-3">
+      <div className="space-y-1.5 sm:space-y-2.5">
         <div className="flex justify-end">
-          <Button variant="secondary" onClick={resetAllFromP2P} className="min-h-[38px] text-xs">
+          <Button variant="secondary" onClick={resetAllFromP2P} className="text-xs">
             <RotateCcw className="h-3.5 w-3.5" />
             Restaurar Todos desde P2P ± Spread
           </Button>
         </div>
 
         {rows.map((r) => (
-          <div key={r.code} className="overflow-hidden rounded-xl surface-subcard">
-            <div className="surface-subcard-header flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+          <div key={r.code} className="overflow-hidden rounded-md surface-subcard">
+            <div className="surface-subcard-header flex flex-wrap items-center justify-between gap-1.5 px-[5px] py-[5px] sm:px-2.5 sm:py-1.5">
               <span className="inline-flex items-center gap-1.5 text-sm font-extrabold text-primary">
                 <CountryFlag code={r.code} />
                 <span>{r.name} ({r.currency_code})</span>
               </span>
-              <div className="flex items-center gap-2 text-[11px] tabular-nums text-muted">
-                <span>
-                  P2P C: {r.p2p_buy_current !== null ? formatNumberEsCL(r.p2p_buy_current, 2, 4) : '-'} · V:{' '}
-                  {r.p2p_sell_current !== null ? formatNumberEsCL(r.p2p_sell_current, 2, 4) : '-'}
+              <div className="flex items-center gap-1.5 text-[11px] tabular-nums text-muted">
+                <span className="sm:hidden">
+                  P2P V:{' '}
+                  <strong className="text-rose-600 dark:text-rose-400">
+                    {r.p2p_sell_current !== null ? formatNumberEsCL(r.p2p_sell_current, 2, 4) : '-'}
+                  </strong>{' '}
+                  · C:{' '}
+                  <strong className="text-emerald-600 dark:text-emerald-400">
+                    {r.p2p_buy_current !== null ? formatNumberEsCL(r.p2p_buy_current, 2, 4) : '-'}
+                  </strong>
+                </span>
+                <span className="hidden sm:inline">
+                  P2P C:{' '}
+                  <strong className="text-emerald-600 dark:text-emerald-400">
+                    {r.p2p_buy_current !== null ? formatNumberEsCL(r.p2p_buy_current, 2, 4) : '-'}
+                  </strong>{' '}
+                  · V:{' '}
+                  <strong className="text-rose-600 dark:text-rose-400">
+                    {r.p2p_sell_current !== null ? formatNumberEsCL(r.p2p_sell_current, 2, 4) : '-'}
+                  </strong>
                 </span>
                 {(r.p2p_buy_current !== null || r.p2p_sell_current !== null) && (
                   <button
                     type="button"
                     onClick={() => resetRowFromP2P(r.code)}
                     title="Restaurar desde P2P ± Spread"
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-control bg-button-secondary px-2 py-1 text-[10px] font-bold text-accent shadow-btn transition hover:border-accent-subtle hover:bg-accent-soft"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded border border-control bg-button-secondary px-2 py-0.5 text-[10px] font-bold text-accent shadow-btn transition hover:border-accent-subtle hover:bg-accent-soft"
                   >
                     <RotateCcw className="h-3 w-3" /> P2P
                   </button>
@@ -177,47 +193,65 @@ export function UsdtPricesModal({ open, onClose, countries, onSaved }: UsdtPrice
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 p-[5px] sm:grid-cols-4 sm:p-3">
-              <label className="text-[11px] text-muted">
-                Envío Mín. ({r.currency_code})
-                <Input
-                  type="text"
-                  inputMode="decimal"
-                  value={r.minSendText}
-                  onChange={(e) => updateField(r.code, 'minSendText', e.target.value, 2)}
-                  className="mt-1"
-                />
-              </label>
-              <label className="text-[11px] text-muted">
-                Spread ({r.currency_code})
-                <Input
-                  type="text"
-                  inputMode="decimal"
-                  value={r.spreadText}
-                  onChange={(e) => updateField(r.code, 'spreadText', e.target.value, 6)}
-                  className="mt-1"
-                />
-              </label>
-              <label className="text-[11px] text-muted">
-                Compra USDT ({r.currency_code})
-                <Input
-                  type="text"
-                  inputMode="decimal"
-                  value={r.buyText}
-                  onChange={(e) => updateField(r.code, 'buyText', e.target.value, 6)}
-                  className="mt-1"
-                />
-              </label>
-              <label className="text-[11px] text-muted">
-                Venta USDT ({r.currency_code})
-                <Input
-                  type="text"
-                  inputMode="decimal"
-                  value={r.sellText}
-                  onChange={(e) => updateField(r.code, 'sellText', e.target.value, 6)}
-                  className="mt-1"
-                />
-              </label>
+            <div className="grid grid-cols-2 gap-1.5 p-[5px] sm:grid-cols-4 sm:p-2">
+              <div className="order-1 block text-[11px] leading-tight text-muted">
+                <div>Envío Mín. ({r.currency_code})</div>
+                <div className="mt-0.5">
+                  <NumericInput
+                    mode="es-CL"
+                    min={0}
+                    step={1}
+                    maxDecimals={2}
+                    ariaLabel={`Envío mínimo ${r.code}`}
+                    value={r.minSendText}
+                    onChange={(val) => updateField(r.code, 'minSendText', val, 2)}
+                  />
+                </div>
+              </div>
+              <div className="order-2 block text-[11px] leading-tight text-muted">
+                <div>Spread ({r.currency_code})</div>
+                <div className="mt-0.5">
+                  <NumericInput
+                    mode="es-CL"
+                    min={0}
+                    step={0.1}
+                    maxDecimals={6}
+                    ariaLabel={`Spread ${r.code}`}
+                    value={r.spreadText}
+                    onChange={(val) => updateField(r.code, 'spreadText', val, 6)}
+                  />
+                </div>
+              </div>
+              <div className="order-4 block text-[11px] leading-tight text-muted sm:order-3">
+                <div>Compra USDT ({r.currency_code})</div>
+                <div className="mt-0.5">
+                  <NumericInput
+                    mode="es-CL"
+                    min={0}
+                    step={0.5}
+                    maxDecimals={6}
+                    ariaLabel={`Compra USDT ${r.code}`}
+                    value={r.buyText}
+                    onChange={(val) => updateField(r.code, 'buyText', val, 6)}
+                    inputClassName="text-emerald-600 dark:text-emerald-400"
+                  />
+                </div>
+              </div>
+              <div className="order-3 block text-[11px] leading-tight text-muted sm:order-4">
+                <div>Venta USDT ({r.currency_code})</div>
+                <div className="mt-0.5">
+                  <NumericInput
+                    mode="es-CL"
+                    min={0}
+                    step={0.5}
+                    maxDecimals={6}
+                    ariaLabel={`Venta USDT ${r.code}`}
+                    value={r.sellText}
+                    onChange={(val) => updateField(r.code, 'sellText', val, 6)}
+                    inputClassName="text-rose-600 dark:text-rose-400"
+                  />
+                </div>
+              </div>
             </div>
           </div>
         ))}

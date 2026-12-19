@@ -1,0 +1,347 @@
+import { formatNumberInputEsCL, formatValueForEsCLInput, parseEsCLNumber } from '@wcambios/domain';
+import { ChevronDown, ChevronUp, X } from 'lucide-react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+
+interface CommonNumericInputProps {
+  min?: number;
+  max?: number;
+  step?: number;
+  decimals?: number;
+  suffix?: string;
+  allowNegative?: boolean;
+  disabled?: boolean;
+  compact?: boolean;
+  className?: string;
+  inputClassName?: string;
+  placeholder?: string;
+  ariaLabel?: string;
+  id?: string;
+  maxLength?: number;
+}
+
+export type NumericInputProps = CommonNumericInputProps &
+  (
+    | {
+        mode?: 'number';
+        value: number;
+        onChange: (next: number) => void;
+      }
+    | {
+        mode: 'es-CL';
+        value: string;
+        onChange: (next: string) => void;
+        maxDecimals?: number;
+        maxDigits?: number;
+      }
+  );
+
+function roundToDecimals(num: number, decimals: number): number {
+  if (!Number.isFinite(num)) return 0;
+  if (decimals <= 0) return Math.round(num);
+  const factor = 10 ** decimals;
+  return Math.round(num * factor) / factor;
+}
+
+function formatPlainDraft(val: number, decimals: number): string {
+  if (!Number.isFinite(val)) return '';
+  return String(roundToDecimals(val, decimals));
+}
+
+function sanitizePlainDraft(raw: string, allowNegative: boolean, allowDecimal: boolean): string {
+  const normalized = raw.replace(/,/g, '.');
+  let out = '';
+  let hasDot = false;
+  for (let i = 0; i < normalized.length; i += 1) {
+    const ch = normalized[i];
+    if (ch >= '0' && ch <= '9') {
+      out += ch;
+    } else if (ch === '-' && allowNegative && i === 0 && !out.includes('-')) {
+      out += '-';
+    } else if (ch === '.' && allowDecimal && !hasDot) {
+      hasDot = true;
+      out += '.';
+    }
+  }
+  return out;
+}
+
+function limitDigitsEsCL(formatted: string, maxDigits?: number): string {
+  if (!maxDigits) return formatted;
+  const digitsOnly = formatted.replace(/[^\d]/g, '');
+  if (digitsOnly.length <= maxDigits) return formatted;
+  let kept = '';
+  let count = 0;
+  for (const ch of formatted) {
+    if (/\d/.test(ch)) {
+      if (count >= maxDigits) break;
+      count += 1;
+      kept += ch;
+    } else {
+      kept += ch;
+    }
+  }
+  return kept;
+}
+
+function isIntermediatePlain(s: string): boolean {
+  return s === '' || s === '-' || s === '.' || s === '-.' || s.endsWith('.');
+}
+
+/**
+ * Componente numérico único reutilizable en toda la aplicación (Claro/Oscuro):
+ * - Incluye siempre botón `X` de limpieza y flechas `▲/▼` con DOM estable (no esconde el teclado móvil).
+ * - Mantiene sufijos `%` / `°` centrados pegados al número (`50 %`, `90°`).
+ * - Soporta `mode="number"` (números JS) y `mode="es-CL"` (formato latino con coma decimal).
+ */
+export function NumericInput(props: NumericInputProps) {
+  const {
+    mode = 'number',
+    min,
+    max,
+    step = 1,
+    decimals = 0,
+    suffix,
+    allowNegative = min !== undefined ? min < 0 : false,
+    disabled = false,
+    compact = false,
+    className = '',
+    inputClassName = '',
+    placeholder,
+    ariaLabel,
+    id,
+    maxLength,
+  } = props;
+
+  const isEsCL = mode === 'es-CL';
+  const esMaxDecimals = isEsCL ? (props as Extract<NumericInputProps, { mode: 'es-CL' }>).maxDecimals ?? 4 : decimals;
+  const esMaxDigits = isEsCL ? (props as Extract<NumericInputProps, { mode: 'es-CL' }>).maxDigits : undefined;
+
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [focused, setFocused] = useState(false);
+  const [draft, setDraft] = useState(() =>
+    isEsCL ? String(props.value ?? '') : formatPlainDraft(props.value as number, decimals),
+  );
+
+  useEffect(() => {
+    if (focused) return;
+    if (isEsCL) {
+      setDraft(String(props.value ?? ''));
+    } else {
+      setDraft(formatPlainDraft(props.value as number, decimals));
+    }
+  }, [props.value, isEsCL, decimals, focused]);
+
+  const clampAndRound = (num: number, decs: number): number => {
+    let next = roundToDecimals(num, decs);
+    if (min !== undefined) next = Math.max(min, next);
+    if (max !== undefined) next = Math.min(max, next);
+    return roundToDecimals(next, decs);
+  };
+
+  const handleTextChange = (raw: string) => {
+    if (isEsCL) {
+      const esChange = (props as Extract<NumericInputProps, { mode: 'es-CL' }>).onChange;
+      if (raw === '') {
+        setDraft('');
+        esChange('');
+        return;
+      }
+      const formatted = limitDigitsEsCL(formatNumberInputEsCL(raw, esMaxDecimals), esMaxDigits);
+      const bounded = maxLength ? formatted.slice(0, maxLength) : formatted;
+      setDraft(bounded);
+      esChange(bounded);
+      return;
+    }
+
+    const numChange = (props as Extract<NumericInputProps, { mode?: 'number' }>).onChange;
+    const cleaned = sanitizePlainDraft(raw, allowNegative, decimals > 0);
+    const bounded = maxLength ? cleaned.slice(0, maxLength) : cleaned;
+    setDraft(bounded);
+    if (isIntermediatePlain(bounded)) return;
+
+    const parsed = Number(bounded);
+    if (!Number.isFinite(parsed)) return;
+    const inRange = (min === undefined || parsed >= min) && (max === undefined || parsed <= max);
+    if (inRange) {
+      numChange(roundToDecimals(parsed, decimals));
+    }
+  };
+
+  const commitDraft = () => {
+    if (isEsCL) {
+      const esChange = (props as Extract<NumericInputProps, { mode: 'es-CL' }>).onChange;
+      if (!draft.trim()) {
+        setDraft('');
+        esChange('');
+        return;
+      }
+      const parsed = parseEsCLNumber(draft);
+      if (parsed === null) {
+        setDraft(String(props.value ?? ''));
+        return;
+      }
+      const clamped = clampAndRound(parsed, esMaxDecimals);
+      if (clamped !== parsed) {
+        const formatted = limitDigitsEsCL(formatValueForEsCLInput(clamped, esMaxDecimals), esMaxDigits);
+        setDraft(formatted);
+        esChange(formatted);
+      }
+      return;
+    }
+
+    const numChange = (props as Extract<NumericInputProps, { mode?: 'number' }>).onChange;
+    const trimmed = draft.trim();
+    if (isIntermediatePlain(trimmed)) {
+      const candidate = trimmed.endsWith('.') ? Number(trimmed.slice(0, -1)) : Number.NaN;
+      if (Number.isFinite(candidate) && trimmed !== '.') {
+        const clamped = clampAndRound(candidate, decimals);
+        numChange(clamped);
+        setDraft(formatPlainDraft(clamped, decimals));
+        return;
+      }
+      setDraft(formatPlainDraft(props.value as number, decimals));
+      return;
+    }
+
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      setDraft(formatPlainDraft(props.value as number, decimals));
+      return;
+    }
+    const clamped = clampAndRound(parsed, decimals);
+    numChange(clamped);
+    setDraft(formatPlainDraft(clamped, decimals));
+  };
+
+  const handleClear = () => {
+    if (disabled) return;
+    setFocused(true);
+    setDraft('');
+    if (isEsCL) {
+      (props as Extract<NumericInputProps, { mode: 'es-CL' }>).onChange('');
+    }
+    inputRef.current?.focus();
+  };
+
+  const stepBy = (delta: number) => {
+    if (disabled) return;
+    if (isEsCL) {
+      const esChange = (props as Extract<NumericInputProps, { mode: 'es-CL' }>).onChange;
+      const curr = parseEsCLNumber(draft) ?? parseEsCLNumber(String(props.value ?? '')) ?? 0;
+      const next = clampAndRound(curr + delta, esMaxDecimals);
+      const formatted = limitDigitsEsCL(formatValueForEsCLInput(next, esMaxDecimals), esMaxDigits);
+      setDraft(formatted);
+      esChange(formatted);
+      return;
+    }
+
+    const numChange = (props as Extract<NumericInputProps, { mode?: 'number' }>).onChange;
+    const parsedDraft = !isIntermediatePlain(draft) ? Number(draft) : Number.NaN;
+    const base = focused && Number.isFinite(parsedDraft) ? parsedDraft : (props.value as number);
+    const next = clampAndRound(base + delta, decimals);
+    setDraft(formatPlainDraft(next, decimals));
+    numChange(next);
+  };
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      stepBy(step);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      stepBy(-step);
+    } else if (e.key === 'Enter') {
+      commitDraft();
+    }
+  };
+
+  const heightClass = compact ? 'min-h-[30px] h-[30px]' : 'min-h-[36px] h-[36px]';
+  const showClear = !disabled && draft.length > 0;
+
+  return (
+    <div
+      className={`flex w-full items-center overflow-hidden rounded border border-control bg-input text-primary transition focus-within:border-accent ${heightClass} ${
+        disabled ? 'opacity-50' : ''
+      } ${className}`}
+    >
+      <div
+        onClick={() => !disabled && inputRef.current?.focus()}
+        className="flex h-full min-w-0 flex-1 cursor-text items-center justify-center px-1"
+      >
+        <div className="inline-flex max-w-full items-baseline justify-center">
+          <div className="inline-grid max-w-full items-baseline">
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none invisible col-start-1 row-start-1 text-center text-xs font-bold leading-none whitespace-pre tabular-nums ${inputClassName}`}
+            >
+              {draft || placeholder || '0'}
+            </span>
+            <input
+              ref={inputRef}
+              id={id}
+              size={1}
+              type="text"
+              inputMode={isEsCL || decimals > 0 || allowNegative ? 'decimal' : 'numeric'}
+              aria-label={ariaLabel}
+              placeholder={placeholder}
+              disabled={disabled}
+              value={draft}
+              onFocus={() => setFocused(true)}
+              onBlur={() => {
+                setFocused(false);
+                commitDraft();
+              }}
+              onChange={(e) => handleTextChange(e.target.value)}
+              onKeyDown={handleKeyDown}
+              className={`col-start-1 row-start-1 w-0 min-w-full border-0 bg-transparent p-0 text-center text-xs font-bold leading-none text-primary placeholder:text-muted/50 focus:outline-none tabular-nums ${inputClassName}`}
+            />
+          </div>
+          {suffix ? (
+            <span className="shrink-0 select-none text-xs font-bold leading-none whitespace-pre text-primary/85">
+              {` ${suffix}`}
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      {showClear ? (
+        <button
+          type="button"
+          tabIndex={-1}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={handleClear}
+          aria-label={`Limpiar ${ariaLabel || 'valor'}`}
+          title="Limpiar"
+          className="mr-0.5 inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted transition hover:bg-card-elevated hover:text-primary"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      ) : null}
+
+      <div className="flex h-full w-[18px] shrink-0 flex-col border-l border-subtle bg-card/70">
+        <button
+          type="button"
+          tabIndex={-1}
+          disabled={disabled}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => stepBy(step)}
+          aria-label={`Incrementar ${ariaLabel || 'valor'}`}
+          className="flex flex-1 cursor-pointer items-center justify-center border-b border-subtle/60 text-muted transition hover:bg-accent-soft hover:text-accent disabled:cursor-not-allowed"
+        >
+          <ChevronUp className="h-2.5 w-2.5" />
+        </button>
+        <button
+          type="button"
+          tabIndex={-1}
+          disabled={disabled}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => stepBy(-step)}
+          aria-label={`Disminuir ${ariaLabel || 'valor'}`}
+          className="flex flex-1 cursor-pointer items-center justify-center text-muted transition hover:bg-accent-soft hover:text-accent disabled:cursor-not-allowed"
+        >
+          <ChevronDown className="h-2.5 w-2.5" />
+        </button>
+      </div>
+    </div>
+  );
+}

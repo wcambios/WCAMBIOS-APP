@@ -66,7 +66,7 @@ export function UnstableModeModal({ open, onClose, unstable, onUpdated }: Unstab
       maxWidthClass="max-w-md"
     >
       <div className="space-y-4">
-        <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
+        <div className="flex items-start gap-3 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
           <p className="text-primary">
             Sincroniza Binance P2P automáticamente, borra tasas manuales, recalcula la matriz y publica a
@@ -74,7 +74,7 @@ export function UnstableModeModal({ open, onClose, unstable, onUpdated }: Unstab
           </p>
         </div>
 
-        <div className="space-y-1 rounded-xl border border-subtle bg-input p-3 text-xs tabular-nums">
+        <div className="space-y-1 rounded-md border border-subtle bg-input p-3 text-xs tabular-nums">
           <div className="flex justify-between">
             <span className="text-muted">Última activación:</span>
             <strong className="text-primary">
@@ -103,7 +103,7 @@ export function UnstableModeModal({ open, onClose, unstable, onUpdated }: Unstab
                 key={m}
                 type="button"
                 onClick={() => setSelected(m)}
-                className={`min-h-[44px] rounded-xl border text-sm font-extrabold tabular-nums transition ${
+                className={`min-h-[44px] rounded-md border text-sm font-extrabold tabular-nums transition ${
                   selected === m
                     ? 'selected-subtle shadow-2xs'
                     : 'border-subtle bg-card-elevated text-primary'

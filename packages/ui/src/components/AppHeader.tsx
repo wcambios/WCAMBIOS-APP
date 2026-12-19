@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useBrandLogoUrl, useOverlayStatus } from '../brandLogo.ts';
 import { ThemeToggleButton } from './ThemeToggleButton.tsx';
 
 interface AppHeaderProps {
@@ -9,6 +10,7 @@ interface AppHeaderProps {
   onLogoClick?: () => void;
   logoSpinning?: boolean;
   logoTitle?: string;
+  logoSrc?: string;
 }
 
 export function AppHeader({
@@ -19,25 +21,31 @@ export function AppHeader({
   onLogoClick,
   logoSpinning = false,
   logoTitle = 'Actualizar tasas',
+  logoSrc,
 }: AppHeaderProps) {
+  const { src: resolvedLogo, handleError: handleLogoError } = useBrandLogoUrl(logoSrc);
+  const { anyOverlayActive, splashActive } = useOverlayStatus();
+  const showHeaderSpin = logoSpinning && !anyOverlayActive && !splashActive;
+
   const logoImage = (
     <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
-      {logoSpinning && (
+      {showHeaderSpin && (
         <span
           aria-hidden="true"
           className="wc-spinner-ring absolute -inset-1"
         />
       )}
       <img
-        src="/logo.webp"
+        src={resolvedLogo}
         alt="WCAMBIOS"
-        className="h-8 w-8 shrink-0 object-contain"
+        onError={handleLogoError}
+        className="h-8 w-8 shrink-0 rounded object-contain"
       />
     </div>
   );
 
   return (
-    <header className="fixed top-0 right-0 left-0 z-30 border-b border-subtle bg-card shadow-xs">
+    <header className="fixed top-0 right-0 left-0 z-30 border-b border-subtle bg-card pt-[env(safe-area-inset-top)] shadow-xs">
       <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-[5px] py-[6px] sm:px-4">
         <div className="flex min-w-0 items-center gap-2">
           {onLogoClick ? (
@@ -49,7 +57,7 @@ export function AppHeader({
               }}
               title={logoTitle}
               aria-label={logoTitle}
-              className="group relative rounded-lg transition hover:opacity-85 active:scale-95"
+              className="group relative rounded transition hover:opacity-85 active:scale-95"
             >
               {logoImage}
             </button>

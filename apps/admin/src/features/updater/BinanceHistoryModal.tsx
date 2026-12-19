@@ -85,10 +85,11 @@ export function BinanceHistoryModal({
       icon={<History className="h-4 w-4 shrink-0 text-sky-500" />}
       title="Historial Promedio Binance P2P"
       maxWidthClass="max-w-2xl"
+      bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden p-[5px] sm:p-3"
     >
-      <div className="space-y-3">
+      <div className="shrink-0 space-y-1.5 border-b border-subtle pb-1.5 sm:space-y-2 sm:pb-2">
         <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0 flex-1 text-xs text-muted">
+          <div className="min-w-0 flex-1 text-xs leading-tight text-muted">
             <div className="truncate">
               Última ejecución: <strong className="tabular-nums text-primary">{lastSyncAt || 'Sin registro'}</strong>
             </div>
@@ -98,21 +99,20 @@ export function BinanceHistoryModal({
               </div>
             )}
           </div>
-          <Button onClick={onRequestSync} className="min-h-[38px] shrink-0 whitespace-nowrap px-2.5 text-xs">
+          <Button onClick={onRequestSync} className="shrink-0 whitespace-nowrap px-2.5 text-xs">
             <RefreshCw className="h-3.5 w-3.5" />
-            <span>Sincronizar</span>
-            <span className="hidden sm:inline"> Binance Ahora</span>
+            <span>Sync Binance</span>
           </Button>
         </div>
 
-        <div className="grid gap-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)]">
+        <div className="grid gap-1.5 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)] sm:gap-2">
           {/* Calendario a la izquierda + Selector personalizado de lote a la derecha (sin select nativo) */}
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setCalendarOpen(true)}
               title="Filtrar por fecha en calendario"
-              className={`inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 text-xs font-bold shadow-btn transition ${
+              className={`inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs font-bold shadow-btn transition ${
                 selectedDate
                   ? 'selected-subtle'
                   : 'border-control bg-button-secondary text-primary hover:border-accent-subtle hover:bg-accent-soft'
@@ -126,7 +126,7 @@ export function BinanceHistoryModal({
               type="button"
               onClick={() => setBatchPickerOpen(true)}
               disabled={batches.length === 0}
-              className="flex min-h-[38px] min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-xl border border-control bg-button-secondary px-3 text-left text-xs font-bold text-primary shadow-btn transition hover:border-accent-subtle hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex min-h-[36px] min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-md border border-control bg-button-secondary px-3 text-left text-xs font-bold text-primary shadow-btn transition hover:border-accent-subtle hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-50"
             >
               <span className="truncate tabular-nums">
                 {activeBatchInfo
@@ -143,22 +143,25 @@ export function BinanceHistoryModal({
             type="text"
             value={countryFilter}
             onChange={(e) => setCountryFilter(e.target.value)}
+            onClear={() => setCountryFilter('')}
             placeholder="Filtrar país..."
-            className="rounded-xl px-3 text-xs font-normal sm:text-xs"
+            className="rounded-md px-3 text-xs font-normal sm:text-xs"
           />
         </div>
+      </div>
 
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pt-1.5 pr-0.5 sm:pt-2">
         {loading ? (
           <Spinner label="Cargando lote Binance P2P..." />
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-1.5 sm:space-y-2">
             {sortedFiltered.map((row) => {
               const meta = COUNTRIES[row.country_code as CountryCode];
               const buyOutliers = row.buy_outliers_text ? row.buy_outliers_text.split(',').filter(Boolean) : [];
               const sellOutliers = row.sell_outliers_text ? row.sell_outliers_text.split(',').filter(Boolean) : [];
               return (
-                <div key={row.id} className="overflow-hidden rounded-xl surface-subcard text-xs">
-                  <div className="surface-subcard-header flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                <div key={row.id} className="overflow-hidden rounded-md surface-subcard text-xs">
+                  <div className="surface-subcard-header flex flex-wrap items-center justify-between gap-1.5 px-[5px] py-[5px] sm:px-2.5 sm:py-1.5">
                     <span className="inline-flex items-center gap-1.5 text-sm font-extrabold text-primary">
                       <CountryFlag code={row.country_code as CountryCode} />
                       <span>{meta?.name || row.country_code}</span>
@@ -168,12 +171,18 @@ export function BinanceHistoryModal({
                       {row.new_timestamp}
                     </span>
                   </div>
-                  <div className="grid gap-2 p-3 sm:grid-cols-2">
-                    <div className="rounded-lg border border-subtle bg-input p-2.5">
+                  <div className="grid grid-cols-2 gap-1.5 p-[5px] sm:p-2">
+                    <div className="space-y-0.5 rounded border border-subtle bg-input p-[5px] leading-tight sm:p-2">
                       <div className="font-semibold text-emerald-600 dark:text-emerald-400">COMPRA USDT</div>
-                      <div className="tabular-nums text-primary">
-                        Ant: {row.buy_prev !== null ? formatNumberEsCL(row.buy_prev, 2, 4) : '-'} → Nuevo:{' '}
-                        <strong>{row.buy_new !== null ? formatNumberEsCL(row.buy_new, 2, 4) : '-'}</strong>
+                      <div className="tabular-nums text-muted">
+                        Ant:{' '}
+                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                          {row.buy_prev !== null ? formatNumberEsCL(row.buy_prev, 2, 4) : '-'}
+                        </span>{' '}
+                        → Nvo:{' '}
+                        <strong className="text-emerald-600 dark:text-emerald-400">
+                          {row.buy_new !== null ? formatNumberEsCL(row.buy_new, 2, 4) : '-'}
+                        </strong>
                       </div>
                       {row.buy_diff_pct !== null && (
                         <div
@@ -186,17 +195,23 @@ export function BinanceHistoryModal({
                         </div>
                       )}
                       {buyOutliers.length > 0 && (
-                        <div className="mt-1 break-words text-[10px] text-amber-600 dark:text-amber-400">
+                        <div className="break-words text-[10px] text-amber-600 dark:text-amber-400">
                           Outliers ({buyOutliers.length}): {row.buy_outliers_text}
                         </div>
                       )}
                     </div>
 
-                    <div className="rounded-lg border border-subtle bg-input p-2.5">
-                      <div className="font-semibold text-accent">VENTA USDT</div>
-                      <div className="tabular-nums text-primary">
-                        Ant: {row.sell_prev !== null ? formatNumberEsCL(row.sell_prev, 2, 4) : '-'} → Nuevo:{' '}
-                        <strong>{row.sell_new !== null ? formatNumberEsCL(row.sell_new, 2, 4) : '-'}</strong>
+                    <div className="space-y-0.5 rounded border border-subtle bg-input p-[5px] leading-tight sm:p-2">
+                      <div className="font-semibold text-rose-600 dark:text-rose-400">VENTA USDT</div>
+                      <div className="tabular-nums text-muted">
+                        Ant:{' '}
+                        <span className="font-semibold text-rose-600 dark:text-rose-400">
+                          {row.sell_prev !== null ? formatNumberEsCL(row.sell_prev, 2, 4) : '-'}
+                        </span>{' '}
+                        → Nvo:{' '}
+                        <strong className="text-rose-600 dark:text-rose-400">
+                          {row.sell_new !== null ? formatNumberEsCL(row.sell_new, 2, 4) : '-'}
+                        </strong>
                       </div>
                       {row.sell_diff_pct !== null && (
                         <div
@@ -209,7 +224,7 @@ export function BinanceHistoryModal({
                         </div>
                       )}
                       {sellOutliers.length > 0 && (
-                        <div className="mt-1 break-words text-[10px] text-amber-600 dark:text-amber-400">
+                        <div className="break-words text-[10px] text-amber-600 dark:text-amber-400">
                           Outliers ({sellOutliers.length}): {row.sell_outliers_text}
                         </div>
                       )}
@@ -261,7 +276,7 @@ export function BinanceHistoryModal({
                     ...(selectedDate ? { date: selectedDate } : {}),
                   });
                 }}
-                className={`flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-left text-xs font-bold transition ${
+                className={`flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-3.5 py-2 text-left text-xs font-bold transition ${
                   active
                     ? 'selected-subtle shadow-2xs'
                     : 'border-subtle bg-card-elevated text-primary hover:border-accent-subtle hover:bg-accent-soft'

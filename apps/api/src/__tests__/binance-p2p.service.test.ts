@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BinanceP2PSyncIncompleteError, syncBinanceP2P } from '../services/binance-p2p.service.ts';
+import {
+  BinanceP2PSyncIncompleteError,
+  fetchVesTop5Parallel,
+  fetchVesTop5ParallelDetailed,
+  syncBinanceP2P,
+} from '../services/binance-p2p.service.ts';
+import { refreshReferenceDollars } from '../services/dollar-feeds.service.ts';
 import type { CountryRow } from '../types.ts';
 
 function makeCountry(overrides: Partial<CountryRow>): CountryRow {
@@ -268,5 +274,204 @@ describe('syncBinanceP2P strict parity and anti-429', () => {
     const incomplete = captured as BinanceP2PSyncIncompleteError;
     expect(incomplete.failures).toHaveLength(2);
     expect(incomplete.failures[0].reason).toBe('HTTP 403');
+  });
+
+  it('routes syncBinanceP2P and fetchVesTop5Parallel through Supabase relay with x-relay-secret and x-region', async () => {
+    const relayUrl = 'https://demo.supabase.co/functions/v1/binance-relay';
+    const seen: Array<{ url: string; headers: Record<string, string>; payload: Record<string, unknown> }> = [];
+
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = (init?.headers || {}) as Record<string, string>;
+      const parsed = JSON.parse(String(init?.body || '{}')) as { payload?: Record<string, unknown> };
+      const payload = parsed.payload || {};
+      seen.push({ url: String(input), headers, payload });
+      const data =
+        payload.fiat === 'VES'
+          ? makeAds(5, 1080, 1)
+          : payload.tradeType === 'BUY'
+            ? makeAds(12, 1.03, 0.001)
+            : makeAds(12, 1.02, -0.001);
+      return new Response(JSON.stringify({ code: '000000', data }), { status: 200 });
+    }) as typeof fetch;
+
+    const mockDb = createMockDb([makeCountry({ code: 'PA', currency_code: 'PAB', min_send_amount: 50, p2p_pages: 5 })]);
+    const syncRes = await syncBinanceP2P(mockDb.db, {
+      interCountryDelayMs: 0,
+      retryBaseDelayMs: 0,
+      fetchFn,
+      relayUrl,
+      relaySecret: 'test-relay-secret',
+      relayRegion: 'sa-east-1',
+    });
+
+    const vesAvg = await fetchVesTop5Parallel({
+      fetchFn,
+      relayUrl,
+      relaySecret: 'test-relay-secret',
+    });
+
+    expect(syncRes.updatedCountries).toBe(1);
+    expect(vesAvg).toBe(1082);
+    expect(seen).toHaveLength(3);
+    expect(
+      seen.every(
+        (call) =>
+          call.url === relayUrl &&
+          call.headers['x-relay-secret'] === 'test-relay-secret' &&
+          call.headers['x-region'] === 'sa-east-1',
+      ),
+    ).toBe(true);
+  });
+
+  it('supports Google Apps Script relay envelope for 200 and 403 upstream responses', async () => {
+    const appsScriptUrl = 'https://script.google.com/macros/s/AKfycbTest/exec';
+    const sentBodies: Array<{ secret?: string; payload?: Record<string, unknown> }> = [];
+
+    const fetchOk = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body || '{}')) as { secret?: string; payload?: Record<string, unknown> };
+      sentBodies.push(body);
+      const data = body.payload?.tradeType === 'BUY' ? makeAds(12, 1.03, 0.001) : makeAds(12, 1.02, -0.001);
+      return new Response(
+        JSON.stringify({ status: 200, body: JSON.stringify({ code: '000000', data }) }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+
+    const mockDbOk = createMockDb([makeCountry({ code: 'PA', currency_code: 'PAB', min_send_amount: 50, p2p_pages: 5 })]);
+    const okRes = await syncBinanceP2P(mockDbOk.db, {
+      interCountryDelayMs: 0,
+      retryBaseDelayMs: 0,
+      fetchFn: fetchOk,
+      relayUrl: appsScriptUrl,
+      relaySecret: 'apps-secret',
+    });
+
+    expect(okRes.updatedCountries).toBe(1);
+    expect(sentBodies.every((b) => b.secret === 'apps-secret' && b.payload?.fiat === 'PAB')).toBe(true);
+
+    const fetch403 = (async () => {
+      return new Response(JSON.stringify({ status: 403, body: 'Forbidden' }), { status: 200 });
+    }) as typeof fetch;
+
+    const mockDb403 = createMockDb([makeCountry({ code: 'PA', currency_code: 'PAB', min_send_amount: 50, p2p_pages: 5 })]);
+    await expect(
+      syncBinanceP2P(mockDb403.db, {
+        interCountryDelayMs: 0,
+        retryBaseDelayMs: 0,
+        fetchFn: fetch403,
+        relayUrl: appsScriptUrl,
+        relaySecret: 'apps-secret',
+      }),
+    ).rejects.toThrow(/HTTP 403/);
+  });
+
+  it('calls direct Binance P2P URL when relayUrl is omitted', async () => {
+    const urls: string[] = [];
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      return new Response(JSON.stringify({ code: '000000', data: makeAds(5, 1090, 0) }), { status: 200 });
+    }) as typeof fetch;
+
+    const avg = await fetchVesTop5Parallel({ fetchFn });
+    expect(avg).toBe(1090);
+    expect(urls).toEqual(['https://p2p.binance.com/bapi/c2c/v2/friendly/c2c/adv/search']);
+  });
+
+  it('reports Paralelo (Binance) when VES Top-5 succeeds and Paralelo (Monitor) with HTTP warning when Binance fails', async () => {
+    const detailedFail = await fetchVesTop5ParallelDetailed({
+      fetchFn: (async () => new Response('Forbidden', { status: 403 })) as typeof fetch,
+    });
+    expect(detailedFail).toEqual({
+      rate: null,
+      source: 'none',
+      status: 403,
+      error: 'HTTP 403',
+    });
+
+    const recordedUpdates: Array<{ sql: string; args: unknown[] }> = [];
+    const makeDollarDb = () =>
+      ({
+        prepare(sql: string) {
+          let args: unknown[] = [];
+          const stmt = {
+            bind(...b: unknown[]) {
+              args = b;
+              recordedUpdates.push({ sql, args: b });
+              return stmt;
+            },
+            async all<T>() {
+              if (sql.includes('FROM reference_dollars')) {
+                return {
+                  results: [
+                    {
+                      country_code: 'VE',
+                      parallel_rate: 1000,
+                      official_rate: 900,
+                      euro_rate: 980,
+                      parallel_source: 'Monitor dólar',
+                      official_source: 'BCV',
+                      euro_source: 'Euro BCV',
+                      manual_override: 0,
+                      updated_at: 0,
+                    },
+                  ] as unknown as T[],
+                };
+              }
+              return { results: [] as unknown as T[] };
+            },
+            async first<T>() {
+              return null as T | null;
+            },
+            async run() {
+              return { success: true, meta: { args } };
+            },
+          };
+          return stmt;
+        },
+        async batch(stmts: unknown[]) {
+          return stmts.map(() => ({ success: true }));
+        },
+      }) as unknown as D1Database;
+
+    const okOutcome = await refreshReferenceDollars(makeDollarDb(), {
+      fetchFn: (async (input: RequestInfo | URL) => {
+        const u = String(input);
+        if (u.includes('p2p.binance.com')) {
+          return new Response(JSON.stringify({ code: '000000', data: makeAds(5, 1085, 0) }), { status: 200 });
+        }
+        if (u.includes('/dolares/oficial')) return new Response(JSON.stringify({ promedio: 936.35 }), { status: 200 });
+        if (u.includes('/euros/oficial')) return new Response(JSON.stringify({ promedio: 1017.33 }), { status: 200 });
+        if (u.includes('/dolares/paralelo')) return new Response(JSON.stringify({ promedio: 1070 }), { status: 200 });
+        return new Response('{}', { status: 200 });
+      }) as typeof fetch,
+    });
+
+    expect(okOutcome.warnings).toEqual([]);
+    expect(okOutcome.rates.VE.parallel).toBe(1085);
+    expect(recordedUpdates.some((u) => u.args.includes('Paralelo (Binance)'))).toBe(true);
+
+    recordedUpdates.length = 0;
+    const fallbackOutcome = await refreshReferenceDollars(makeDollarDb(), {
+      fetchFn: (async (input: RequestInfo | URL) => {
+        const u = String(input);
+        if (u.includes('p2p.binance.com')) {
+          return new Response('Forbidden', { status: 403 });
+        }
+        if (u.includes('/dolares/oficial')) return new Response(JSON.stringify({ promedio: 936.35 }), { status: 200 });
+        if (u.includes('/euros/oficial')) return new Response(JSON.stringify({ promedio: 1017.33 }), { status: 200 });
+        if (u.includes('/dolares/paralelo')) return new Response(JSON.stringify({ promedio: 1072.5 }), { status: 200 });
+        return new Response('{}', { status: 200 });
+      }) as typeof fetch,
+    });
+
+    expect(fallbackOutcome.rates.VE.parallel).toBe(1072.5);
+    expect(fallbackOutcome.warnings).toHaveLength(1);
+    expect(fallbackOutcome.warnings[0]).toMatchObject({
+      countryCode: 'VE',
+      status: 403,
+      detail: 'HTTP 403',
+      fallbackApplied: 'Paralelo (Monitor)',
+    });
+    expect(recordedUpdates.some((u) => u.args.includes('Paralelo (Monitor)'))).toBe(true);
   });
 });

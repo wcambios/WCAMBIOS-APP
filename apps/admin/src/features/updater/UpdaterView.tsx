@@ -167,14 +167,14 @@ export function UpdaterView() {
               key={code}
               type="button"
               onClick={() => setSelectedOrigin(code)}
-              className="group flex flex-col overflow-hidden rounded-2xl surface-card interactive-card p-0 text-left active:scale-[0.98]"
+              className="group flex flex-col overflow-hidden rounded-lg surface-card interactive-card p-0 text-left active:scale-[0.98]"
             >
               <div className="surface-card-header flex w-full items-center justify-between gap-1 px-2 py-1 transition-colors group-hover:bg-accent-soft sm:px-3 sm:py-1.5">
                 <span className="inline-flex min-w-0 items-center gap-1.5 truncate text-sm font-extrabold text-primary">
                   <CountryFlag code={code} />
                   <span className="truncate">{c?.name || code}</span>
                 </span>
-                <span className="shrink-0 rounded-md border border-accent-subtle bg-accent-soft px-2 py-0.5 text-[10px] font-bold text-accent">
+                <span className="shrink-0 rounded border border-accent-subtle bg-accent-soft px-2 py-0.5 text-[10px] font-bold text-accent">
                   {c?.currency_code}
                 </span>
               </div>

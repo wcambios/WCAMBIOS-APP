@@ -289,3 +289,12 @@ export function getAutocompleteSuggestions(): string[] {
   }
   return Array.from(new Set(list));
 }
+
+/** Opciones para el selector de Banco / Compañía: solo códigos numéricos al frente + Pago Móvil. */
+export function getBankSelectOptions(): string[] {
+  const bankEntries = Object.values(VENEZUELA_BANK_CODES).sort((a, b) => a.localeCompare(b));
+  const carrierEntries = Object.entries(VENEZUELA_MOBILE_CARRIERS)
+    .map(([code, name]) => `${code} ${name}`)
+    .sort((a, b) => a.localeCompare(b));
+  return ['PAGO MOVIL', ...bankEntries, ...carrierEntries];
+}

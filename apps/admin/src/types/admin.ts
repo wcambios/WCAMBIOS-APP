@@ -1,6 +1,19 @@
 import type { CountryCode, MobileRechargePlan } from '@wcambios/domain';
 
-export type AdminTab = 'calculator' | 'updater' | 'flyers' | 'formatter' | 'daily-rates' | 'settings' | 'trading';
+export type AdminTab =
+  | 'calculator'
+  | 'updater'
+  | 'flyers'
+  | 'classic-flyers'
+  | 'ads-manager'
+  | 'formatter'
+  | 'daily-rates'
+  | 'settings-dollars'
+  | 'settings-recharges'
+  | 'settings-flyers'
+  | 'settings-p2p'
+  | 'settings-config'
+  | 'trading';
 
 export interface CountryRow {
   code: CountryCode;

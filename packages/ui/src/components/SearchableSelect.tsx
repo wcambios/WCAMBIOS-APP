@@ -1,5 +1,5 @@
 import { Check, ChevronDown, Search, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Modal } from './Modal.tsx';
 
@@ -8,6 +8,14 @@ export interface SelectOption {
   label: string;
   sublabel?: string;
   icon?: ReactNode;
+  labelStyle?: CSSProperties;
+}
+
+function normalizeSearchText(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
 }
 
 interface SearchableSelectProps {
@@ -17,6 +25,9 @@ interface SearchableSelectProps {
   onChange: (value: string) => void;
   placeholder?: string;
   disabled?: boolean;
+  compact?: boolean;
+  allowCustomValue?: boolean;
+  triggerClassName?: string;
 }
 
 export function SearchableSelect({
@@ -26,6 +37,9 @@ export function SearchableSelect({
   onChange,
   placeholder = 'Seleccionar...',
   disabled = false,
+  compact = false,
+  allowCustomValue = false,
+  triggerClassName = '',
 }: SearchableSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -34,10 +48,10 @@ export function SearchableSelect({
 
   const selected = useMemo(() => options.find((opt) => opt.value === value), [options, value]);
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = normalizeSearchText(query.trim());
     if (!q) return options;
     return options.filter(
-      (o) => o.label.toLowerCase().includes(q) || (o.sublabel && o.sublabel.toLowerCase().includes(q)),
+      (o) => normalizeSearchText(o.label).includes(q) || (o.sublabel && normalizeSearchText(o.sublabel).includes(q)),
     );
   }, [options, query]);
 
@@ -53,13 +67,29 @@ export function SearchableSelect({
     const onResize = () => {
       if (window.innerWidth >= 640) {
         setMobileAnchor(null);
+        return;
+      }
+      const vv = window.visualViewport;
+      const vh = vv ? vv.height : window.innerHeight;
+      const vTop = vv ? vv.offsetTop : 0;
+      if (triggerRef.current) {
+        const rect = triggerRef.current.getBoundingClientRect();
+        const maxModalH = Math.max(170, vh - 24);
+        const preferredTop = Math.max(rect.bottom + 6, vTop + 10);
+        const top = Math.min(preferredTop, vTop + vh - Math.min(240, maxModalH) - 10);
+        const maxHeight = Math.max(160, vTop + vh - top - 10);
+        setMobileAnchor({ top: Math.max(vTop + 8, top), maxHeight });
       }
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('resize', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
+    window.visualViewport?.addEventListener('scroll', onResize);
     return () => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('resize', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
+      window.visualViewport?.removeEventListener('scroll', onResize);
       document.body.style.overflow = prevOverflow;
     };
   }, [open, mobileAnchor]);
@@ -72,26 +102,37 @@ export function SearchableSelect({
 
     if (typeof window !== 'undefined' && window.innerWidth < 640 && triggerRef.current) {
       const rect = triggerRef.current.getBoundingClientRect();
-      const top = Math.min(Math.max(rect.bottom + 6, 12), window.innerHeight - 210);
-      const maxHeight = Math.max(180, window.innerHeight - top - 16);
-      setMobileAnchor({ top, maxHeight });
+      const vv = window.visualViewport;
+      const vh = vv ? vv.height : window.innerHeight;
+      const vTop = vv ? vv.offsetTop : 0;
+      const top = Math.min(Math.max(rect.bottom + 6, vTop + 10), vTop + vh - 220);
+      const maxHeight = Math.max(170, vTop + vh - top - 12);
+      setMobileAnchor({ top: Math.max(vTop + 8, top), maxHeight });
     } else {
       setMobileAnchor(null);
     }
     setOpen(true);
   };
 
+  const trimmedQuery = query.trim();
+  const hasExactMatch = useMemo(
+    () =>
+      trimmedQuery.length > 0 &&
+      options.some((o) => normalizeSearchText(o.label) === normalizeSearchText(trimmedQuery)),
+    [options, trimmedQuery],
+  );
+
   const optionsList = (
-    <div className="space-y-2.5">
+    <div className="space-y-2">
       {options.length > 5 && (
-        <div className="relative flex items-center rounded-xl border border-subtle bg-input px-3">
+        <div className="relative flex items-center rounded-md border border-subtle bg-input px-2.5">
           <Search className="h-4 w-4 text-muted" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar..."
-            className="min-h-[38px] h-[38px] w-full bg-transparent px-2.5 text-sm text-primary placeholder:text-muted focus:outline-none"
+            className="min-h-[36px] h-[36px] w-full bg-transparent px-2 text-sm text-primary placeholder:text-muted focus:outline-none"
           />
           {query && (
             <button type="button" onClick={() => setQuery('')} className="text-muted hover:text-primary">
@@ -102,6 +143,18 @@ export function SearchableSelect({
       )}
 
       <div className="space-y-1">
+        {allowCustomValue && trimmedQuery.length > 0 && !hasExactMatch && (
+          <button
+            type="button"
+            onClick={() => {
+              onChange(trimmedQuery.toUpperCase());
+              setOpen(false);
+            }}
+            className="flex min-h-[38px] w-full cursor-pointer items-center justify-between rounded-md border border-dashed border-accent-subtle bg-accent-soft/60 px-3 py-1.5 text-left text-xs font-bold text-accent transition hover:bg-accent-soft"
+          >
+            <span className="truncate">Usar texto ingresado: "{trimmedQuery.toUpperCase()}"</span>
+          </button>
+        )}
         {filtered.map((opt) => {
           const isSelected = opt.value === value;
           return (
@@ -112,14 +165,19 @@ export function SearchableSelect({
                 onChange(opt.value);
                 setOpen(false);
               }}
-              className={`flex min-h-[44px] w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left transition sm:min-h-[46px] sm:px-3.5 ${
+              className={`flex min-h-[40px] w-full cursor-pointer items-center justify-between rounded-md px-3 py-1.5 text-left transition sm:px-3.5 ${
                 isSelected ? 'bg-accent-soft text-accent' : 'hover:bg-card-elevated text-primary'
               }`}
             >
               <div className="min-w-0 flex-1 space-y-0.5 text-left">
                 <div className="flex min-w-0 items-center gap-2">
                   {opt.icon}
-                  <span className="truncate text-sm font-semibold">{opt.label}</span>
+                  <span
+                    style={opt.labelStyle}
+                    className={`truncate text-sm ${opt.labelStyle?.fontWeight ? '' : 'font-semibold'}`}
+                  >
+                    {opt.label}
+                  </span>
                 </div>
                 {opt.sublabel && <div className="truncate text-xs text-muted">{opt.sublabel}</div>}
               </div>
@@ -127,15 +185,17 @@ export function SearchableSelect({
             </button>
           );
         })}
-        {filtered.length === 0 && (
+        {filtered.length === 0 && !allowCustomValue && (
           <p className="py-5 text-center text-sm text-muted">Sin resultados para "{query}"</p>
         )}
       </div>
     </div>
   );
 
+  const displayLabel = selected ? selected.label : value ? value : placeholder;
+
   return (
-    <div className="space-y-1.5">
+    <div className={compact ? 'min-w-0 flex-1' : 'space-y-1.5'}>
       {label && (
         <label className="block pl-2.5 text-xs font-semibold uppercase tracking-normal text-muted sm:pl-0">
           {label}
@@ -146,12 +206,25 @@ export function SearchableSelect({
         type="button"
         disabled={disabled}
         onClick={handleOpen}
-        className="flex min-h-[48px] w-full cursor-pointer items-center justify-between gap-1 rounded-xl border border-subtle bg-input px-2.5 py-2 text-left transition hover:border-blue-500/50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:opacity-50 sm:gap-2 sm:px-3.5"
+        className={`flex w-full cursor-pointer items-center justify-between gap-1 border border-subtle bg-input text-left transition hover:border-blue-500/50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:opacity-50 sm:gap-2 ${
+          compact
+            ? 'min-h-[36px] h-[36px] rounded px-2 py-1 sm:px-2.5'
+            : 'min-h-[48px] rounded-md px-2.5 py-2 sm:px-3.5'
+        } ${triggerClassName}`}
       >
         <div className="min-w-0 flex-1 space-y-0.5 text-left">
           <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
             {selected?.icon}
-            <span className="truncate text-[13px] font-bold text-primary sm:text-sm">{selected ? selected.label : placeholder}</span>
+            <span
+              style={selected?.labelStyle}
+              className={`truncate ${
+                selected?.labelStyle?.fontWeight ? '' : 'font-bold'
+              } ${
+                selected || value ? 'text-primary' : 'font-normal text-muted/60'
+              } ${compact ? 'text-sm' : 'text-[13px] sm:text-sm'}`}
+            >
+              {displayLabel}
+            </span>
           </div>
           {selected?.sublabel && (
             <div className="truncate text-[11px] leading-tight text-muted">{selected.sublabel}</div>
@@ -165,7 +238,7 @@ export function SearchableSelect({
           <div className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-[1px]" onClick={() => setOpen(false)}>
             <div
               style={{ top: mobileAnchor.top, maxHeight: mobileAnchor.maxHeight }}
-              className="fixed right-[10px] left-[10px] z-[101] flex flex-col overflow-hidden rounded-2xl border border-subtle bg-card shadow-2xl"
+              className="fixed right-[10px] left-[10px] z-[101] flex flex-col overflow-hidden rounded-lg border border-subtle bg-card shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2.5">

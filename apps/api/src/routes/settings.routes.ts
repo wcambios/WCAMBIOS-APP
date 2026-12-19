@@ -1,12 +1,22 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import {
+  BrandSplashLayoutUpdateSchema,
   CountryCodeSchema,
   DollarOverrideSchema,
   P2PFilterUpdateSchema,
   RechargePlanUpdateSchema,
 } from '@wcambios/domain';
 import { requireAdminAuth } from '../middlewares/master-auth.ts';
+import { verifyGeneralPin } from '../middlewares/pin-guard.ts';
+import {
+  deleteAllSplashAssets,
+  deleteBrandLogo,
+  isValidSplashAssetSlot,
+  putBrandLogoBinary,
+  putSplashAssetBinary,
+  saveBrandSplashConfig,
+} from '../repositories/kv-cache.repo.ts';
 import {
   getAllCountries,
   getAllReferenceDollars,
@@ -14,7 +24,7 @@ import {
   getFlyerCountryNotes,
   getMobileRecharges,
 } from '../repositories/rates.repo.ts';
-import { recalculateRoutesFromD1 } from '../services/binance-p2p.service.ts';
+import { getBinanceRelayOptions, recalculateRoutesFromD1 } from '../services/binance-p2p.service.ts';
 import { refreshReferenceDollars } from '../services/dollar-feeds.service.ts';
 import { buildAndStorePublicSnapshot } from '../services/rates-publisher.service.ts';
 import type { AppBindings } from '../types.ts';
@@ -34,10 +44,10 @@ settingsRoutes.get('/', async (c) => {
 });
 
 settingsRoutes.post('/dollars/refresh', async (c) => {
-  await refreshReferenceDollars(c.env.DB);
+  const refreshOutcome = await refreshReferenceDollars(c.env.DB, getBinanceRelayOptions(c.env));
   await buildAndStorePublicSnapshot(c.env.DB, c.env.KV);
   const referenceDollars = await getAllReferenceDollars(c.env.DB);
-  return c.json({ ok: true, referenceDollars });
+  return c.json({ ok: true, referenceDollars, warnings: refreshOutcome.warnings });
 });
 
 settingsRoutes.put('/dollars', async (c) => {
@@ -68,6 +78,92 @@ settingsRoutes.put('/dollars', async (c) => {
   return c.json({ ok: true, referenceDollars });
 });
 
+settingsRoutes.put('/brand/logo', async (c) => {
+  const pin = c.req.header('X-WCAMBIOS-PIN') || '';
+  if (!pin || !(await verifyGeneralPin(c.env, pin))) {
+    return c.json({ error: 'PIN general incorrecto o faltante' }, 403);
+  }
+  const rawType = (c.req.header('Content-Type') || '').toLowerCase();
+  const contentType: 'image/webp' | 'image/png' | null = rawType.includes('image/webp')
+    ? 'image/webp'
+    : rawType.includes('image/png')
+      ? 'image/png'
+      : null;
+  if (!contentType) {
+    return c.json({ error: 'Formato inválido: usa PNG o WebP' }, 400);
+  }
+  const buf = await c.req.arrayBuffer();
+  if (buf.byteLength < 256 || buf.byteLength > 2 * 1024 * 1024) {
+    return c.json({ error: 'Tamaño de logo inválido (máximo 2 MB)' }, 400);
+  }
+  const meta = await putBrandLogoBinary(c.env.KV, contentType, buf);
+  return c.json({ ok: true, brandLogoUpdatedAt: meta.logoUpdatedAt });
+});
+
+settingsRoutes.delete('/brand/logo', async (c) => {
+  const pin = c.req.header('X-WCAMBIOS-PIN') || '';
+  if (!pin || !(await verifyGeneralPin(c.env, pin))) {
+    return c.json({ error: 'PIN general incorrecto o faltante' }, 403);
+  }
+  await deleteBrandLogo(c.env.KV);
+  return c.json({ ok: true, brandLogoUpdatedAt: 0 });
+});
+
+settingsRoutes.put('/brand/splash-asset/:slot', async (c) => {
+  const pin = c.req.header('X-WCAMBIOS-PIN') || '';
+  if (!pin || !(await verifyGeneralPin(c.env, pin))) {
+    return c.json({ error: 'PIN general incorrecto o faltante' }, 403);
+  }
+  const slot = c.req.param('slot');
+  if (!isValidSplashAssetSlot(slot)) {
+    return c.json({ error: 'Tipo de imagen splash inválido' }, 400);
+  }
+  const rawType = (c.req.header('Content-Type') || '').toLowerCase();
+  const contentType: 'image/webp' | 'image/png' | null = rawType.includes('image/webp')
+    ? 'image/webp'
+    : rawType.includes('image/png')
+      ? 'image/png'
+      : null;
+  if (!contentType) {
+    return c.json({ error: 'Formato inválido: usa PNG o WebP' }, 400);
+  }
+  const buf = await c.req.arrayBuffer();
+  if (buf.byteLength < 128 || buf.byteLength > 4 * 1024 * 1024) {
+    return c.json({ error: 'Tamaño de imagen inválido (máximo 4 MB)' }, 400);
+  }
+  const saved = await putSplashAssetBinary(c.env.KV, slot, contentType, buf);
+  return c.json({ ok: true, slot, ...saved });
+});
+
+settingsRoutes.put('/brand/splash-config', async (c) => {
+  const pin = c.req.header('X-WCAMBIOS-PIN') || '';
+  if (!pin || !(await verifyGeneralPin(c.env, pin))) {
+    return c.json({ error: 'PIN general incorrecto o faltante' }, 403);
+  }
+  const body = await c.req.json().catch(() => null);
+  const parsed = BrandSplashLayoutUpdateSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: 'Configuración de splash inválida', details: parsed.error.flatten() }, 400);
+  }
+  const brandSplash = await saveBrandSplashConfig(c.env.KV, {
+    version: 2,
+    mobileRenderUpdatedAt: parsed.data.mobileRenderUpdatedAt,
+    desktopRenderUpdatedAt: parsed.data.desktopRenderUpdatedAt,
+    mobile: parsed.data.mobile,
+    desktop: parsed.data.desktop,
+  });
+  return c.json({ ok: true, brandSplash });
+});
+
+settingsRoutes.delete('/brand/splash', async (c) => {
+  const pin = c.req.header('X-WCAMBIOS-PIN') || '';
+  if (!pin || !(await verifyGeneralPin(c.env, pin))) {
+    return c.json({ error: 'PIN general incorrecto o faltante' }, 403);
+  }
+  const brandSplash = await deleteAllSplashAssets(c.env.KV);
+  return c.json({ ok: true, brandSplash });
+});
+
 settingsRoutes.put('/recharges', async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = RechargePlanUpdateSchema.safeParse(body);
@@ -86,6 +182,7 @@ settingsRoutes.put('/recharges', async (c) => {
     );
   }
   await c.env.DB.batch(statements);
+  await buildAndStorePublicSnapshot(c.env.DB, c.env.KV);
   const mobileRecharges = await getMobileRecharges(c.env.DB);
   return c.json({ ok: true, mobileRecharges });
 });
@@ -131,6 +228,7 @@ settingsRoutes.put('/flyer-notes/:originCode', async (c) => {
     .prepare('INSERT OR REPLACE INTO flyer_country_notes (origin_code, note_box_1, note_box_2) VALUES (?, ?, ?)')
     .bind(originParsed.data, parsed.data.noteBox1, parsed.data.noteBox2)
     .run();
+  await buildAndStorePublicSnapshot(c.env.DB, c.env.KV);
   const flyerNotes = await getFlyerCountryNotes(c.env.DB);
   return c.json({ ok: true, flyerNotes });
 });

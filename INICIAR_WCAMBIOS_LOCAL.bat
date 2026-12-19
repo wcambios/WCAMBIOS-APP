@@ -32,8 +32,8 @@ if not exist "node_modules\" (
   )
 )
 
-echo Liberando puertos previos de WCAMBIOS ^(8787, 5174, 5175^)...
-powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8787,5174,5175 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }" >nul 2>nul
+echo Liberando puertos previos de WCAMBIOS ^(8787, 9229, 5174, 5175^)...
+powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8787,9229,5174,5175 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { & taskkill /PID $_ /T /F 2>$null | Out-Null }; Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ($_.Name -eq 'workerd.exe' -or $_.CommandLine -like '*wrangler*8787*') -and $_.CommandLine -like '*wcambios-app*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>nul
 timeout /t 1 /nobreak >nul
 
 echo Iniciando API Worker (:8787), PWA Admin (:5174) y PWA Cliente (:5175)...

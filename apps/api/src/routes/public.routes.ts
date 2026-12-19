@@ -8,7 +8,21 @@ import {
   getAvailableOperations,
 } from '@wcambios/domain';
 import { rateLimitPublic } from '../middlewares/rate-limit.ts';
-import { getFlyerBinary } from '../repositories/kv-cache.repo.ts';
+import {
+  getAdAssetBinary,
+  getAdCampaignRender,
+  getAdCatalog,
+  isValidAdAssetKey,
+  isValidAdId,
+} from '../repositories/ads-kv.repo.ts';
+import {
+  getBrandLogoBinary,
+  getBrandLogoMeta,
+  getBrandSplashConfig,
+  getFlyerBinary,
+  getSplashAssetBinary,
+  isValidSplashAssetSlot,
+} from '../repositories/kv-cache.repo.ts';
 import { ensurePublicSnapshot } from '../services/rates-publisher.service.ts';
 import type { AppBindings } from '../types.ts';
 
@@ -17,7 +31,12 @@ export const publicRoutes = new Hono<{ Bindings: AppBindings }>();
 publicRoutes.use('*', rateLimitPublic(120, 60_000));
 
 publicRoutes.get('/meta', async (c) => {
-  const snapshot = await ensurePublicSnapshot(c.env);
+  const [snapshot, brandMeta, brandSplash, adCatalog] = await Promise.all([
+    ensurePublicSnapshot(c.env),
+    getBrandLogoMeta(c.env.KV),
+    getBrandSplashConfig(c.env.KV),
+    getAdCatalog(c.env.KV),
+  ]);
 
   const origins = CALCULATOR_ORIGINS.map((code) => ({
     code,
@@ -49,12 +68,99 @@ publicRoutes.get('/meta', async (c) => {
       }
     : undefined);
 
+  const publicCampaigns = adCatalog.campaigns.filter((item) => item.showClient);
+
   return c.json({
     publishedAt: snapshot.publishedAt,
+    brandLogoUpdatedAt: brandMeta?.logoUpdatedAt || 0,
+    brandSplash,
     veDollars,
+    publicAdsCount: publicCampaigns.length,
     origins,
     destinations,
     availableRoutes,
+  });
+});
+
+publicRoutes.get('/daily-rates', async (c) => {
+  const snapshot = await ensurePublicSnapshot(c.env);
+  const publicRoutesList = Object.values(snapshot.routes).map((r) => ({
+    originCode: r.originCode,
+    destCode: r.destCode,
+    rate: r.rate,
+    decimals: r.decimals ?? 2,
+    minAmountLabel: r.minAmountLabel,
+    rateUnitLabel: r.rateUnitLabel,
+  }));
+  return c.json({
+    publishedAt: snapshot.publishedAt,
+    referenceDollars: snapshot.referenceDollars || [],
+    routes: publicRoutesList,
+  });
+});
+
+publicRoutes.get('/ads', async (c) => {
+  const [snapshot, adCatalog] = await Promise.all([
+    ensurePublicSnapshot(c.env),
+    getAdCatalog(c.env.KV),
+  ]);
+
+  const publicCampaigns = adCatalog.campaigns.filter((item) => item.showClient);
+  const publicRoutesList = Object.values(snapshot.routes).map((r) => ({
+    originCode: r.originCode,
+    destCode: r.destCode,
+    rate: r.rate,
+    decimals: r.decimals ?? 2,
+    minAmountLabel: r.minAmountLabel,
+    rateUnitLabel: r.rateUnitLabel,
+  }));
+
+  return c.json({
+    publishedAt: snapshot.publishedAt,
+    campaigns: publicCampaigns,
+    dynamicContext: {
+      publishedAt: snapshot.publishedAt,
+      routes: publicRoutesList,
+      referenceDollars: snapshot.referenceDollars || [],
+      flyerNotes: snapshot.flyerNotes || {},
+      mobileRecharges: snapshot.mobileRecharges || [],
+    },
+  });
+});
+
+publicRoutes.get('/ads/render/:id', async (c) => {
+  const id = c.req.param('id');
+  if (!isValidAdId(id)) {
+    return c.json({ error: 'Identificador inválido' }, 400);
+  }
+  const buf = await getAdCampaignRender(c.env.KV, id);
+  if (!buf) {
+    return c.json({ error: 'Render PNG no generado aún' }, 404);
+  }
+  const hasVersion = Boolean(c.req.query('v'));
+  return new Response(buf, {
+    headers: {
+      'Content-Type': 'image/png',
+      'Cache-Control': hasVersion ? 'public, max-age=31536000, immutable' : 'public, max-age=300',
+    },
+  });
+});
+
+publicRoutes.get('/ads/asset/:assetKey', async (c) => {
+  const assetKey = c.req.param('assetKey');
+  if (!isValidAdAssetKey(assetKey)) {
+    return c.json({ error: 'Recurso de publicidad inválido' }, 400);
+  }
+  const asset = await getAdAssetBinary(c.env.KV, assetKey);
+  if (!asset) {
+    return c.json({ error: 'Imagen no encontrada' }, 404);
+  }
+  const hasVersion = Boolean(c.req.query('v'));
+  return new Response(asset.buffer, {
+    headers: {
+      'Content-Type': asset.contentType,
+      'Cache-Control': hasVersion ? 'public, max-age=31536000, immutable' : 'public, max-age=300',
+    },
   });
 });
 
@@ -110,6 +216,39 @@ publicRoutes.get('/flyers/:slug/image', async (c) => {
     headers: {
       'Content-Type': 'image/png',
       'Cache-Control': 'public, max-age=300',
+    },
+  });
+});
+
+publicRoutes.get('/brand/logo', async (c) => {
+  const asset = await getBrandLogoBinary(c.env.KV);
+  if (!asset) {
+    return c.json({ error: 'Logo personalizado no configurado' }, 404);
+  }
+  const hasVersion = Boolean(c.req.query('v'));
+  return new Response(asset.buffer, {
+    headers: {
+      'Content-Type': asset.contentType,
+      'Cache-Control': hasVersion ? 'public, max-age=31536000, immutable' : 'public, max-age=300',
+    },
+  });
+});
+
+publicRoutes.get('/brand/splash/:slot', async (c) => {
+  const slot = c.req.param('slot');
+  const isLegacy = slot === 'mobile-bg' || slot === 'desktop-bg' || slot === 'logo';
+  if (!isLegacy && !isValidSplashAssetSlot(slot)) {
+    return c.json({ error: 'Recurso splash inválido' }, 400);
+  }
+  const asset = await getSplashAssetBinary(c.env.KV, slot);
+  if (!asset) {
+    return c.json({ error: 'Recurso splash no configurado' }, 404);
+  }
+  const hasVersion = Boolean(c.req.query('v'));
+  return new Response(asset.buffer, {
+    headers: {
+      'Content-Type': asset.contentType,
+      'Cache-Control': hasVersion ? 'public, max-age=31536000, immutable' : 'public, max-age=300',
     },
   });
 });

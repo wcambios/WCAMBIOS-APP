@@ -1,5 +1,5 @@
 import { formatDateTimeCL } from '@wcambios/domain';
-import { Button, Modal, SectionCard, Spinner, useToast } from '@wcambios/ui';
+import { Button, IconButton, Modal, SectionCard, Spinner, triggerBlobDownload, useToast } from '@wcambios/ui';
 import { Download, Image as ImageIcon, LockKeyhole, RefreshCw, Share2, Sparkles, ZoomIn } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PinModal } from '../../components/PinModal.tsx';
@@ -112,17 +112,6 @@ export function FlyersView() {
     return blob;
   };
 
-  const triggerBlobDownload = (blob: Blob, filename: string) => {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 180);
-  };
-
   const handleDownload = async (slug: string, title: string) => {
     try {
       const blob = await getBlobForFlyer(slug);
@@ -192,10 +181,12 @@ export function FlyersView() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="flex h-[calc(100dvh-55px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] flex-col gap-1.5 sm:h-[calc(100dvh-73px)] sm:gap-2.5">
       <SectionCard
         title="Generador Nativo de Publicidad"
         icon={<ImageIcon className="h-4 w-4 shrink-0 text-accent" />}
+        actionsAlign="end"
+        className="shrink-0"
         subtitle={
           <>
             <div>{payload ? `${payload.title} · ${payload.dateLabel}` : '6 diseños cuadrados 1080×1080 en Montserrat'}</div>
@@ -216,7 +207,7 @@ export function FlyersView() {
           </>
         }
       >
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-1.5 sm:gap-2.5">
           <Button variant="secondary" onClick={() => void handleDownloadAll()} disabled={loading || generating} className="text-xs">
             <Download className="h-4 w-4 text-accent" />
             Descargar todos
@@ -228,78 +219,84 @@ export function FlyersView() {
         </div>
       </SectionCard>
 
-      {loading ? (
-        <Spinner label="Cargando tasas para flyers..." />
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {SLUG_ORDER.map((item) => {
-            const meta = payload?.storedMetadata?.[item.slug];
-            const previewUrl =
-              localFlyers[item.slug]?.objectUrl ||
-              (meta ? `${API_BASE}/api/public/flyers/${item.slug}/image?v=${meta.updatedAt}` : '');
-            const hasImage = Boolean(previewUrl);
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5">
+        {loading ? (
+          <Spinner label="Cargando tasas para flyers..." />
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3">
+            {SLUG_ORDER.map((item) => {
+              const meta = payload?.storedMetadata?.[item.slug];
+              const previewUrl =
+                localFlyers[item.slug]?.objectUrl ||
+                (meta ? `${API_BASE}/api/public/flyers/${item.slug}/image?v=${meta.updatedAt}` : '');
+              const hasImage = Boolean(previewUrl);
 
-            return (
-              <div key={item.slug} className="overflow-hidden rounded-2xl surface-card">
-                <div className="relative flex aspect-square items-center justify-center bg-input">
-                  {previewUrl ? (
-                    <button
-                      type="button"
-                      onClick={() => setZoomItem({ title: item.title, url: previewUrl })}
-                      className="group relative h-full w-full cursor-pointer"
-                      title="Ampliar vista previa"
-                    >
-                      <img src={previewUrl} alt={item.title} className="h-full w-full object-contain" />
-                      <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-lg bg-black/60 px-2 py-1 text-[10px] font-bold text-white opacity-80 transition group-hover:opacity-100">
-                        <ZoomIn className="h-3 w-3" /> Ampliar
-                      </span>
-                    </button>
-                  ) : (
-                    <div className="flex flex-col items-center gap-2 p-6 text-center text-muted">
-                      <ImageIcon className="h-8 w-8 opacity-40" />
-                      <span className="text-xs">Presiona "Generar y Guardar"</span>
+              return (
+                <div key={item.slug} className="overflow-hidden rounded-lg surface-card">
+                  <div className="relative flex aspect-square items-center justify-center bg-input">
+                    {previewUrl ? (
+                      <button
+                        type="button"
+                        onClick={() => setZoomItem({ title: item.title, url: previewUrl })}
+                        className="group relative h-full w-full cursor-pointer"
+                        title="Ampliar vista previa"
+                      >
+                        <img src={previewUrl} alt={item.title} className="h-full w-full object-contain" />
+                        <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded bg-black/60 px-2 py-1 text-[10px] font-bold text-white opacity-80 transition group-hover:opacity-100">
+                          <ZoomIn className="h-3 w-3" /> Ampliar
+                        </span>
+                      </button>
+                    ) : (
+                      <div className="flex flex-col items-center gap-2 p-6 text-center text-muted">
+                        <ImageIcon className="h-8 w-8 opacity-40" />
+                        <span className="text-xs">Presiona "Generar y Guardar"</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="surface-card-footer flex items-center justify-between gap-2 p-[5px] sm:p-2">
+                    <div className="min-w-0 leading-tight">
+                      <div className="truncate text-sm font-bold text-primary">{item.title}</div>
+                      <div className="text-[11px] tabular-nums text-muted">
+                        {meta
+                          ? `${Math.round(meta.sizeBytes / 1024)} KB · ${formatDateTimeCL(meta.updatedAt)}`
+                          : 'Pendiente de render'}
+                      </div>
                     </div>
-                  )}
-                </div>
-
-                <div className="surface-card-footer flex items-center justify-between gap-2 p-3">
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-bold text-primary">{item.title}</div>
-                    <div className="text-[11px] tabular-nums text-muted">
-                      {meta
-                        ? `${Math.round(meta.sizeBytes / 1024)} KB · ${formatDateTimeCL(meta.updatedAt)}`
-                        : 'Pendiente de render'}
+                    <div className="flex shrink-0 gap-1.5">
+                      <IconButton
+                        variant="secondary"
+                        size="md"
+                        disabled={!hasImage}
+                        onClick={() => void handleDownload(item.slug, item.title)}
+                        title="Descargar PNG"
+                        aria-label={`Descargar ${item.title}`}
+                      >
+                        <Download className="h-4 w-4" />
+                      </IconButton>
+                      <IconButton
+                        variant="ghost"
+                        size="md"
+                        disabled={!hasImage}
+                        onClick={() => void handleShare(item.slug, item.title)}
+                        title="Compartir"
+                        aria-label={`Compartir ${item.title}`}
+                        className="bg-[#2548E8] text-white shadow-sm hover:bg-[#1C3AC2] hover:text-white dark:bg-blue-600 dark:hover:bg-blue-500"
+                      >
+                        <Share2 className="h-4 w-4" />
+                      </IconButton>
                     </div>
                   </div>
-                  <div className="flex shrink-0 gap-1.5">
-                    <Button
-                      variant="secondary"
-                      disabled={!hasImage}
-                      onClick={() => void handleDownload(item.slug, item.title)}
-                      className="px-2.5"
-                      title="Descargar PNG"
-                    >
-                      <Download className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      disabled={!hasImage}
-                      onClick={() => void handleShare(item.slug, item.title)}
-                      className="px-2.5"
-                      title="Compartir"
-                    >
-                      <Share2 className="h-4 w-4" />
-                    </Button>
-                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       <Modal open={zoomItem !== null} onClose={() => setZoomItem(null)} title={zoomItem?.title || 'Vista Previa'} maxWidthClass="max-w-xl">
         {zoomItem && (
-          <img src={zoomItem.url} alt={zoomItem.title} className="w-full rounded-xl object-contain" />
+          <img src={zoomItem.url} alt={zoomItem.title} className="w-full rounded-md object-contain" />
         )}
       </Modal>
 

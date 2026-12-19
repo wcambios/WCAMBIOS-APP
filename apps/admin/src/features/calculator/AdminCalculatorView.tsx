@@ -16,12 +16,14 @@ import {
   CountryFlag,
   CurrencyInput,
   ExchangeRateSelector,
+  OperationTypeSelector,
   QuoteResultCard,
   SearchableSelect,
+  SwapButton,
   copyToClipboard,
   useToast,
 } from '@wcambios/ui';
-import { ArrowLeftRight, Calculator, X } from 'lucide-react';
+import { Calculator, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useAdminData } from '../../context/AdminDataContext.tsx';
 import { MathPadModal } from '../math-pad/MathPadModal.tsx';
@@ -167,7 +169,7 @@ export function AdminCalculatorView() {
   return (
     <div className="space-y-2.5 sm:space-y-4">
       {/* Banner de referencia USDT Compra / Venta */}
-      <div className="grid grid-cols-2 gap-2 rounded-2xl surface-card px-2 py-2 text-xs sm:px-3.5 sm:py-2.5">
+      <div className="grid grid-cols-2 gap-2 rounded-lg surface-card px-2 py-2 text-xs sm:px-3.5 sm:py-2.5">
         <div className="flex flex-col items-start gap-0.5 text-left sm:flex-row sm:items-center sm:justify-start sm:gap-1.5">
           <span className="inline-flex items-center gap-1.5 font-bold text-primary">
             <CountryFlag code={originCode} />
@@ -194,7 +196,7 @@ export function AdminCalculatorView() {
         </div>
       </div>
 
-      <section className="space-y-3 rounded-2xl surface-card p-[5px] sm:space-y-4 sm:p-5">
+      <section className="space-y-3 rounded-lg surface-card p-[5px] sm:space-y-4 sm:p-5">
         {/* Origen, Swap y Destino en una sola fila también en móvil */}
         <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-1.5 sm:gap-2.5">
           <SearchableSelect
@@ -211,16 +213,7 @@ export function AdminCalculatorView() {
               sublabel: COUNTRIES[code].currencyLabel,
             }))}
           />
-          <button
-            type="button"
-            disabled={!canSwap}
-            onClick={handleSwap}
-            title="Invertir países"
-            aria-label="Invertir países"
-            className="mb-0.5 inline-flex min-h-[44px] min-w-[40px] cursor-pointer items-center justify-center rounded-xl border border-control bg-button-secondary text-accent shadow-btn transition hover:border-accent-subtle hover:bg-accent-soft active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 sm:min-w-[44px]"
-          >
-            <ArrowLeftRight className="h-4 w-4" />
-          </button>
+          <SwapButton disabled={!canSwap} onClick={handleSwap} />
           <SearchableSelect
             label="País Destino"
             value={destCode}
@@ -237,41 +230,12 @@ export function AdminCalculatorView() {
           />
         </div>
 
-        {/* Operación: select en móvil, 3 botones en PC */}
-        <div className="sm:hidden">
-          <SearchableSelect
-            label="TIPO DE OPERACIÓN"
-            value={mode}
-            onChange={(val) => setMode(val as OperationMode)}
-            options={availableOps.map((op) => ({
-              value: op.mode,
-              label: op.label,
-            }))}
-          />
-        </div>
-
-        <div className="hidden space-y-1.5 sm:block">
-          <label className="block text-xs font-semibold uppercase tracking-normal text-muted">TIPO DE OPERACIÓN</label>
-          <div className="grid grid-cols-1 gap-1.5 rounded-xl bg-input p-1 sm:grid-cols-3">
-            {availableOps.map((op) => (
-              <button
-                key={op.mode}
-                type="button"
-                onClick={() => {
-                  (document.activeElement as HTMLElement | null)?.blur?.();
-                  setMode(op.mode);
-                }}
-                className={`min-h-[42px] cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
-                  op.mode === mode
-                    ? 'selected-subtle shadow-2xs'
-                    : 'border-transparent text-muted hover:text-primary'
-                }`}
-              >
-                {op.label}
-              </button>
-            ))}
-          </div>
-        </div>
+        <OperationTypeSelector
+          label="TIPO DE OPERACIÓN"
+          value={mode}
+          options={availableOps}
+          onChange={setMode}
+        />
 
         {/* Fila de Monto: Tasa Manual + Calculadora + Input de monto */}
         <div className="space-y-1.5">
@@ -282,7 +246,7 @@ export function AdminCalculatorView() {
                 type="button"
                 onClick={() => setManualRateOverride(null)}
                 aria-label="Quitar tasa manual"
-                className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-rose-500/15 px-2 py-0.5 text-[11px] font-bold text-rose-500 transition hover:bg-rose-500/25"
+                className="inline-flex cursor-pointer items-center gap-1 rounded bg-rose-500/15 px-2 py-0.5 text-[11px] font-bold text-rose-500 transition hover:bg-rose-500/25"
               >
                 <span>Manual: {formatNumberEsCL(manualRateOverride, 2, 6)}</span>
                 <X className="h-3 w-3" />
@@ -295,7 +259,7 @@ export function AdminCalculatorView() {
               onClick={() => setManualOpen(true)}
               aria-label="Tasa Manual"
               title={manualRateOverride ? `Tasa Manual: ${formatNumberEsCL(manualRateOverride, 2, 6)}` : 'Tasa Manual'}
-              className="h-[38px] w-[38px] shrink-0 px-0 text-xs sm:w-auto sm:px-3"
+              className="h-[36px] w-[36px] shrink-0 px-0 text-xs sm:w-auto sm:px-3"
             >
               <ManualRateIcon />
               <span className="hidden sm:inline">
@@ -307,7 +271,7 @@ export function AdminCalculatorView() {
               onClick={() => setMathOpen(true)}
               aria-label="Calculadora"
               title="Calculadora Auxiliar"
-              className="h-[38px] w-[38px] shrink-0 px-0 text-xs sm:w-auto sm:px-3"
+              className="h-[36px] w-[36px] shrink-0 px-0 text-xs sm:w-auto sm:px-3"
             >
               <Calculator className="h-5 w-5 shrink-0 text-accent sm:h-4 sm:w-4" />
               <span className="hidden sm:inline">Calculadora</span>
@@ -347,7 +311,7 @@ export function AdminCalculatorView() {
           }}
         />
       ) : (
-        <div className="rounded-2xl border border-subtle bg-card p-4 text-center text-xs text-muted">
+        <div className="rounded-lg border border-subtle bg-card p-4 text-center text-xs text-muted">
           {appliedRate <= 0
             ? 'Esta ruta aún no tiene tasa publicada en el Actualizador.'
             : 'Ingresa un monto positivo para calcular.'}

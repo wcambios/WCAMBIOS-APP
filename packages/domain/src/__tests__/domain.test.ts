@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ADVERTISING_FONTS,
+  AdCampaignSchema,
+  BrandSplashConfigSchema,
   applyMathKeyAtCursor,
   backspaceAtCursor,
+  buildDailyRateWhatsAppMessage,
+  buildDefaultNativeAdCampaigns,
   buildQuoteWhatsAppMessage,
   calculateExchangeQuote,
   calculateMobileRechargeCLP,
@@ -15,9 +20,11 @@ import {
   formatValueForEsCLInput,
   getAmountInputPrompt,
   getAutocompleteSuggestions,
+  getBankSelectOptions,
   loadHistoryAtCursor,
   parseEsCLAmount,
   parseEsCLNumber,
+  resolveDynamicTemplate,
   sortRoutesForOrigin,
 } from '../index.ts';
 
@@ -166,6 +173,27 @@ describe('@wcambios/domain parity tests', () => {
     expect(suggestions).toContain('0102 BANCO DE VENEZUELA');
     expect(suggestions.some((s) => s.includes('0102 0102'))).toBe(false);
 
+    const bankOptions = getBankSelectOptions();
+    expect(bankOptions).toContain('0102 BANCO DE VENEZUELA');
+    expect(bankOptions).toContain('0412 DIGITEL');
+    expect(bankOptions).toContain('PAGO MOVIL');
+    expect(bankOptions).not.toContain('VENEZUELA');
+    expect(bankOptions).not.toContain('BCP');
+
+    const dailyVeMsg = buildDailyRateWhatsAppMessage({
+      originCode: 'CL',
+      destCode: 'VE',
+      rate: 0.95,
+      parallelDollar: 1100,
+      euroDollar: 1030,
+      officialDollar: 940,
+      minAmountLabel: '10.000 CLP',
+      rateUnitLabel: 'Bolívares x Peso Chileno',
+    });
+    expect(dailyVeMsg).toContain('Dólar Paralelo');
+    expect(dailyVeMsg).toContain('Dólar Euro');
+    expect(dailyVeMsg).toContain('Dólar BCV');
+
     expect(getAmountInputPrompt('CL', 'VE', 'RECEIVE_USD')).toContain('Dólares que deseas recibir en Bolívares');
 
     // Pruebas de formato latino respetando >2 decimales y punto móvil -> coma
@@ -232,5 +260,125 @@ describe('@wcambios/domain parity tests', () => {
     expect(receiveDest.parallel.amountToPay).toBe(80000);
     expect(receiveDest.parallel.eqUsdParallel).toBe(100);
     expect(receiveDest.parallel.eqUsdOfficial).toBe(120);
+  });
+
+  it('validates v2 multi-layer brand splash config with custom asymmetric grids and rotation', () => {
+    const def = BrandSplashConfigSchema.parse({});
+    expect(def.version).toBe(2);
+    expect(def.mobileRenderUpdatedAt).toBe(0);
+    expect(def.mobile.grid).toEqual({ vertical: 3, horizontal: 3 });
+    expect(def.mobile.layers).toEqual([]);
+
+    const custom = BrandSplashConfigSchema.parse({
+      version: 2,
+      mobileRenderUpdatedAt: 1700000000,
+      desktopRenderUpdatedAt: 1700000001,
+      mobile: {
+        bgColor: '#040D3A',
+        grid: { vertical: 7, horizontal: 12 },
+        layers: [
+          {
+            id: 'lyr_txt_1',
+            type: 'text',
+            name: 'Título',
+            text: 'WCAMBIOS',
+            fontFamily: 'Montserrat',
+            fontWeight: 900,
+            italic: false,
+            fontSizePct: 8,
+            align: 'center',
+            x: 50,
+            y: 45,
+            scale: 100,
+            rotation: -12,
+          },
+        ],
+      },
+      desktop: {
+        bgColor: '#040D3A',
+        grid: { vertical: 0, horizontal: 5 },
+        layers: [],
+      },
+    });
+    expect(custom.mobile.grid).toEqual({ vertical: 7, horizontal: 12 });
+    expect(custom.desktop.grid).toEqual({ vertical: 0, horizontal: 5 });
+    expect(custom.mobile.layers[0].rotation).toBe(-12);
+    expect(ADVERTISING_FONTS.length).toBe(20);
+    expect(ADVERTISING_FONTS[0].family).toBe('Montserrat');
+  });
+
+  it('validates ad campaigns and resolves live dynamic rate/dollar/note/recharge tokens', () => {
+    const campaign = AdCampaignSchema.parse({
+      id: 'ad_cl_ve_promo',
+      title: 'Promo Venezuela Hoy',
+      format: '16:9',
+      showAdmin: true,
+      showClient: true,
+      sortOrder: 0,
+      layers: [
+        {
+          id: 'txt_rate',
+          type: 'text',
+          name: 'Tasa',
+          text: 'Chile → Venezuela: {{RATE:CL_VE}} Bs | BCV: {{USD:VE_OFFICIAL}} | {{NOTE:CL_1}}',
+        },
+      ],
+    });
+    expect(campaign.format).toBe('16:9');
+    const resolved = resolveDynamicTemplate(
+      campaign.layers[0].type === 'text' ? campaign.layers[0].text : '',
+      {
+        publishedAt: 1700000000000,
+        routes: [
+          {
+            originCode: 'CL',
+            destCode: 'VE',
+            rate: 0.948,
+            decimals: 3,
+            minAmountLabel: '10.000 CLP',
+            rateUnitLabel: 'Bolívares x Peso Chileno',
+          },
+        ],
+        referenceDollars: [
+          { countryCode: 'VE', parallelRate: 1098.45, officialRate: 937.35, euroRate: 1030.98 },
+        ],
+        flyerNotes: { CL: { noteBox1: 'Mínimo 10.000 CLP', noteBox2: 'Transferencia inmediata' } },
+        mobileRecharges: [
+          { carrier: 'MOVISTAR', amountBs: 100, finalClp: 500, showInFlyer: true, sortOrder: 1 },
+        ],
+      },
+    );
+    expect(resolved).toBe('Chile → Venezuela: 0,948 Bs | BCV: 937,35 | Mínimo 10.000 CLP');
+
+    const natives = buildDefaultNativeAdCampaigns(1700000000000);
+    expect(natives).toHaveLength(6);
+    expect(natives[0].id).toBe('native-chile');
+    expect(natives[4].id).toBe('native-a-venezuela');
+    expect(natives[5].id).toBe('native-recarga-venezuela');
+    expect(natives[0].layers.some((l) => l.type === 'text' && l.text === '{{RATE:CL_VE}}')).toBe(true);
+
+    // Verifica color de guías opcional y dirección/tamaño decimal de sombra retrocompatibles
+    const withGridAndShadow = AdCampaignSchema.parse({
+      id: 'ad_shadow_grid_test',
+      title: 'Test Guías y Sombra',
+      grid: { vertical: 4, horizontal: 4, color: '#22D3EE' },
+      layers: [
+        {
+          id: 'txt_shadow',
+          type: 'text',
+          name: 'Sombra',
+          text: 'HOLA',
+          shadowEnabled: true,
+          shadowColor: '#000000',
+          shadowDirection: 'tr',
+          shadowSize: 1.5,
+        },
+      ],
+    });
+    expect(withGridAndShadow.grid.color).toBe('#22D3EE');
+    if (withGridAndShadow.layers[0].type === 'text') {
+      expect(withGridAndShadow.layers[0].shadowDirection).toBe('tr');
+      expect(withGridAndShadow.layers[0].shadowSize).toBe(1.5);
+    }
   });
 });

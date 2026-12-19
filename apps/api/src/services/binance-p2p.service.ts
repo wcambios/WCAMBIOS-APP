@@ -6,10 +6,27 @@ import {
 } from '@wcambios/domain';
 import { getAllCountries, getAllRoutes } from '../repositories/rates.repo.ts';
 import { getSystemStates, setSystemState } from '../repositories/history.repo.ts';
-import type { CountryRow } from '../types.ts';
+import type { AppBindings, CountryRow } from '../types.ts';
 
 const BINANCE_P2P_URL = 'https://p2p.binance.com/bapi/c2c/v2/friendly/c2c/adv/search';
 const VES_TOP5_PAY_TYPES = ['BANK', 'Banesco', 'Provincial', 'Mercantil'];
+const APPS_SCRIPT_RELAY_RE = /^https:\/\/script\.google\.com\/macros\/s\//i;
+
+export interface BinanceRelayOptions {
+  relayUrl?: string;
+  relaySecret?: string;
+  relayRegion?: string;
+}
+
+export function getBinanceRelayOptions(
+  env: Pick<AppBindings, 'BINANCE_RELAY_URL' | 'BINANCE_RELAY_SECRET' | 'BINANCE_RELAY_REGION'>,
+): BinanceRelayOptions {
+  return {
+    relayUrl: env.BINANCE_RELAY_URL,
+    relaySecret: env.BINANCE_RELAY_SECRET,
+    relayRegion: env.BINANCE_RELAY_REGION,
+  };
+}
 
 interface BinanceSearchAdv {
   adv?: {
@@ -49,10 +66,73 @@ export class BinanceP2PSyncIncompleteError extends Error {
   }
 }
 
-export interface SyncBinanceOptions {
+export interface SyncBinanceOptions extends BinanceRelayOptions {
   interCountryDelayMs?: number;
   retryBaseDelayMs?: number;
   fetchFn?: typeof fetch;
+}
+
+type ResolvedSyncOptions = {
+  interCountryDelayMs: number;
+  retryBaseDelayMs: number;
+  fetchFn: typeof fetch;
+} & BinanceRelayOptions;
+
+async function postBinanceSearch(
+  payload: Record<string, unknown>,
+  fetchFn: typeof fetch,
+  relayOpts?: BinanceRelayOptions,
+): Promise<Response> {
+  const relayUrl = relayOpts?.relayUrl?.trim();
+  if (!relayUrl) {
+    return fetchFn(BINANCE_P2P_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'User-Agent': 'Mozilla/5.0 (compatible; WCAMBIOS/2.0)',
+      },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  const relaySecret = relayOpts?.relaySecret?.trim() || '';
+  if (APPS_SCRIPT_RELAY_RE.test(relayUrl)) {
+    // En Google Apps Script el secreto viaja en el body JSON y se desempaqueta el status HTTP real
+    const res = await fetchFn(relayUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ secret: relaySecret, payload }),
+    });
+    if (!res.ok) return res;
+    const envelope = (await res.json()) as { status?: number; body?: string };
+    const status = typeof envelope?.status === 'number' && envelope.status >= 200 ? envelope.status : 502;
+    const rawBody = typeof envelope?.body === 'string' ? envelope.body : JSON.stringify(envelope ?? {});
+    return new Response(rawBody, {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
+  if (relaySecret) {
+    headers['x-relay-secret'] = relaySecret;
+  }
+  if (relayUrl.includes('.supabase.co')) {
+    headers['x-region'] = relayOpts?.relayRegion?.trim() || 'sa-east-1';
+  }
+
+  return fetchFn(relayUrl, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ payload }),
+  });
 }
 
 class NonRetryableBinanceError extends Error {
@@ -101,7 +181,7 @@ async function fetchBinancePagePrices(
   payTypes: string[],
   page: number,
   minSendAmount: number,
-  opts: Required<SyncBinanceOptions>,
+  opts: ResolvedSyncOptions,
 ): Promise<{ prices: number[]; rawCount: number }> {
   const payload = {
     asset: 'USDT',
@@ -119,15 +199,7 @@ async function fetchBinancePagePrices(
   let lastError = 'Sin respuesta';
   for (let attempt = 0; attempt <= MAX_PAGE_RETRIES; attempt += 1) {
     try {
-      const res = await doFetch(BINANCE_P2P_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          'User-Agent': 'Mozilla/5.0 (compatible; WCAMBIOS/2.0)',
-        },
-        body: JSON.stringify(payload),
-      });
+      const res = await postBinanceSearch(payload, doFetch, opts);
 
       if (res.status === 429 || res.status >= 500) {
         lastError = `HTTP ${res.status}`;
@@ -187,7 +259,7 @@ async function fetchBinancePagePrices(
 async function fetchCountrySidePrices(
   country: CountryRow,
   tradeType: 'BUY' | 'SELL',
-  opts: Required<SyncBinanceOptions>,
+  opts: ResolvedSyncOptions,
 ): Promise<number[]> {
   const fiat = getBinanceFiat(country);
   const payTypes = country.p2p_pay_types
@@ -213,16 +285,20 @@ async function fetchCountrySidePrices(
   return collected.slice(0, REQUIRED_ADS_PER_SIDE);
 }
 
-export async function fetchVesTop5Parallel(): Promise<number | null> {
+export interface VesParallelProbeResult {
+  rate: number | null;
+  source: 'binance' | 'none';
+  status?: number;
+  error?: string;
+}
+
+export async function fetchVesTop5ParallelDetailed(
+  options?: BinanceRelayOptions & { fetchFn?: typeof fetch },
+): Promise<VesParallelProbeResult> {
   try {
-    const res = await fetch(BINANCE_P2P_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'User-Agent': 'Mozilla/5.0 (compatible; WCAMBIOS/2.0)',
-      },
-      body: JSON.stringify({
+    const fetchFn = options?.fetchFn ?? ((input, init) => globalThis.fetch(input, init));
+    const res = await postBinanceSearch(
+      {
         asset: 'USDT',
         fiat: 'VES',
         merchantCheck: false,
@@ -231,20 +307,40 @@ export async function fetchVesTop5Parallel(): Promise<number | null> {
         publisherType: null,
         rows: 10,
         tradeType: 'BUY',
-      }),
-    });
-    if (!res.ok) return null;
+      },
+      fetchFn,
+      options,
+    );
+    if (!res.ok) {
+      return { rate: null, source: 'none', status: res.status, error: `HTTP ${res.status}` };
+    }
     const json = (await res.json()) as BinanceSearchResponse;
+    if (json.code === '000003') {
+      return { rate: null, source: 'none', error: 'Binance rate limit (000003)' };
+    }
     const prices = (json.data || [])
       .map((item) => Number(item.adv?.price))
       .filter((p) => Number.isFinite(p) && p > 0)
       .slice(0, 5);
-    if (prices.length === 0) return null;
+    if (prices.length === 0) {
+      return { rate: null, source: 'none', error: 'Sin anuncios válidos en Binance P2P (VES Top-5)' };
+    }
     const avg = prices.reduce((a, b) => a + b, 0) / prices.length;
-    return truncDecimals(avg, 2);
-  } catch {
-    return null;
+    return { rate: truncDecimals(avg, 2), source: 'binance' };
+  } catch (err) {
+    return {
+      rate: null,
+      source: 'none',
+      error: err instanceof Error ? err.message : 'Error consultando Binance P2P (VES Top-5)',
+    };
   }
+}
+
+export async function fetchVesTop5Parallel(
+  options?: BinanceRelayOptions & { fetchFn?: typeof fetch },
+): Promise<number | null> {
+  const res = await fetchVesTop5ParallelDetailed(options);
+  return res.rate;
 }
 
 export interface P2PSyncCountryReport {
@@ -265,10 +361,13 @@ export async function syncBinanceP2P(
   reports: P2PSyncCountryReport[];
   updatedCountries: number;
 }> {
-  const resolvedOpts: Required<SyncBinanceOptions> = {
+  const resolvedOpts: ResolvedSyncOptions = {
     interCountryDelayMs: options.interCountryDelayMs ?? 150,
     retryBaseDelayMs: options.retryBaseDelayMs ?? 800,
     fetchFn: options.fetchFn ?? ((input, init) => globalThis.fetch(input, init)),
+    relayUrl: options.relayUrl,
+    relaySecret: options.relaySecret,
+    relayRegion: options.relayRegion,
   };
 
   const countries = await getAllCountries(db);

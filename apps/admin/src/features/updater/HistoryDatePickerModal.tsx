@@ -103,7 +103,7 @@ export function HistoryDatePickerModal({
               onSelectDate('');
               onClose();
             }}
-            className="min-h-[38px] flex-1 text-xs"
+            className="min-h-[36px] flex-1 text-xs"
           >
             Todas las fechas
           </Button>
@@ -113,7 +113,7 @@ export function HistoryDatePickerModal({
               onSelectDate(todayStr);
               onClose();
             }}
-            className="min-h-[38px] flex-1 text-xs"
+            className="min-h-[36px] flex-1 text-xs"
           >
             Hoy
           </Button>
@@ -126,7 +126,7 @@ export function HistoryDatePickerModal({
             type="button"
             onClick={() => shiftMonth(-1)}
             aria-label="Mes anterior"
-            className="inline-flex min-h-[36px] min-w-[36px] cursor-pointer items-center justify-center rounded-xl border border-control bg-button-secondary text-primary shadow-btn transition hover:border-accent-subtle hover:bg-accent-soft"
+            className="inline-flex min-h-[36px] min-w-[36px] cursor-pointer items-center justify-center rounded-md border border-control bg-button-secondary text-primary shadow-btn transition hover:border-accent-subtle hover:bg-accent-soft"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
@@ -137,7 +137,7 @@ export function HistoryDatePickerModal({
             type="button"
             onClick={() => shiftMonth(1)}
             aria-label="Mes siguiente"
-            className="inline-flex min-h-[36px] min-w-[36px] cursor-pointer items-center justify-center rounded-xl border border-control bg-button-secondary text-primary shadow-btn transition hover:border-accent-subtle hover:bg-accent-soft"
+            className="inline-flex min-h-[36px] min-w-[36px] cursor-pointer items-center justify-center rounded-md border border-control bg-button-secondary text-primary shadow-btn transition hover:border-accent-subtle hover:bg-accent-soft"
           >
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -167,7 +167,7 @@ export function HistoryDatePickerModal({
                   onSelectDate(c.dateStr);
                   onClose();
                 }}
-                className={`relative flex h-10 cursor-pointer flex-col items-center justify-center rounded-xl border text-xs font-bold tabular-nums transition ${
+                className={`relative flex h-10 cursor-pointer flex-col items-center justify-center rounded-md border text-xs font-bold tabular-nums transition ${
                   isSelected
                     ? 'selected-subtle shadow-2xs'
                     : hasBatches

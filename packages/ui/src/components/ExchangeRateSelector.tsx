@@ -29,7 +29,7 @@ export function ExchangeRateSelector({
   return (
     <div className="space-y-1.5">
       <label className="block text-xs font-semibold uppercase tracking-normal text-muted">TIPO DE CAMBIO</label>
-      <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-input p-1">
+      <div className="grid grid-cols-3 gap-1.5 rounded-md bg-input p-1">
         {options.map((opt) => {
           const active = value === opt.type;
           return (
@@ -41,7 +41,7 @@ export function ExchangeRateSelector({
                 (document.activeElement as HTMLElement | null)?.blur?.();
                 onChange(opt.type);
               }}
-              className={`flex min-h-[46px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg border px-1.5 py-1 text-center transition disabled:cursor-not-allowed disabled:opacity-45 ${
+              className={`flex min-h-[46px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded border px-1.5 py-1 text-center transition disabled:cursor-not-allowed disabled:opacity-45 ${
                 active
                   ? 'selected-subtle shadow-2xs'
                   : 'border-transparent text-muted hover:bg-card hover:text-primary'

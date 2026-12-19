@@ -3,16 +3,24 @@ import worker from '../index.ts';
 import type { AppBindings, PublicRatesSnapshot } from '../types.ts';
 
 function createMockKV(initial: Record<string, string> = {}) {
-  const store = new Map<string, string>(Object.entries(initial));
+  const store = new Map<string, string | ArrayBuffer>(Object.entries(initial));
   return {
     async get(key: string, type?: string) {
       const val = store.get(key) ?? null;
       if (val === null) return null;
-      if (type === 'json') return JSON.parse(val);
-      return val;
+      if (type === 'arrayBuffer') {
+        if (val instanceof ArrayBuffer) return val;
+        return new TextEncoder().encode(val).buffer;
+      }
+      const str = typeof val === 'string' ? val : new TextDecoder().decode(val);
+      if (type === 'json') return JSON.parse(str);
+      return str;
     },
     async put(key: string, value: string | ArrayBuffer) {
-      store.set(key, typeof value === 'string' ? value : '[binary]');
+      store.set(key, value);
+    },
+    async delete(key: string) {
+      store.delete(key);
     },
   } as unknown as KVNamespace;
 }
@@ -50,7 +58,15 @@ function createEnv(): AppBindings {
   };
 
   return {
-    DB: {} as D1Database,
+    DB: {
+      prepare: () => ({
+        bind: () => ({
+          run: async () => ({ success: true }),
+          all: async () => ({ results: [] }),
+          first: async () => null,
+        }),
+      }),
+    } as unknown as D1Database,
     KV: createMockKV({ PUBLIC_RATES_SNAPSHOT: JSON.stringify(snapshot) }),
     MASTER_ADMIN_KEY: 'test-master-key',
     PIN_GENERAL: '111111',
@@ -220,5 +236,254 @@ describe('WCAMBIOS API Worker', () => {
       {} as ExecutionContext,
     );
     expect(clearAccountsBadPin.status).toBe(403);
+  });
+
+  it('manages v2 multi-layer Splash renders and prunes orphan assets on reset', async () => {
+    const env = createEnv();
+    const loginRes = await worker.fetch(
+      new Request('http://localhost/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ masterKey: 'test-master-key' }),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    const { token } = (await loginRes.json()) as { token: string };
+
+    const uploadRender = await worker.fetch(
+      new Request('http://localhost/api/admin/settings/brand/splash-asset/mobile-render', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'image/webp',
+          Authorization: `Bearer ${token}`,
+          'X-WCAMBIOS-PIN': '111111',
+        },
+        body: new Uint8Array(512),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(uploadRender.status).toBe(200);
+
+    const saveConfig = await worker.fetch(
+      new Request('http://localhost/api/admin/settings/brand/splash-config', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-WCAMBIOS-PIN': '111111',
+        },
+        body: JSON.stringify({
+          mobileRenderUpdatedAt: 1700000001,
+          desktopRenderUpdatedAt: 0,
+          mobile: { bgColor: '#040D3A', grid: { vertical: 4, horizontal: 6 }, layers: [] },
+          desktop: { bgColor: '#040D3A', grid: { vertical: 3, horizontal: 3 }, layers: [] },
+        }),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(saveConfig.status).toBe(200);
+
+    const getPublicRender = await worker.fetch(
+      new Request('http://localhost/api/public/brand/splash/mobile-render?v=1700000001'),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(getPublicRender.status).toBe(200);
+    expect(getPublicRender.headers.get('Content-Type')).toBe('image/webp');
+    expect(getPublicRender.headers.get('Cache-Control')).toContain('immutable');
+  });
+
+  it('manages Ad Manager campaigns, visibility, ordering, dynamic public feed & PIN protection', async () => {
+    const env = createEnv();
+    const loginRes = await worker.fetch(
+      new Request('http://localhost/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ masterKey: 'test-master-key' }),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    const { token } = (await loginRes.json()) as { token: string };
+
+    const uploadAsset = await worker.fetch(
+      new Request('http://localhost/api/admin/ads/asset/ad-img-1', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'image/png',
+          Authorization: `Bearer ${token}`,
+          'X-WCAMBIOS-PIN': '111111',
+        },
+        body: new Uint8Array(512),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(uploadAsset.status).toBe(200);
+
+    const saveAdRes = await worker.fetch(
+      new Request('http://localhost/api/admin/ads/camp_1', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-WCAMBIOS-PIN': '111111',
+        },
+        body: JSON.stringify({
+          title: 'Tasa Chile VE',
+          format: '1:1',
+          bgColor: '#06154F',
+          grid: { vertical: 3, horizontal: 3 },
+          showAdmin: true,
+          showClient: true,
+          sortOrder: 0,
+          layers: [
+            {
+              id: 'lyr_1',
+              type: 'image',
+              name: 'Fondo',
+              assetKey: 'ad-img-1',
+              updatedAt: 1700000000,
+              naturalWidth: 1080,
+              naturalHeight: 1080,
+            },
+            {
+              id: 'lyr_2',
+              type: 'text',
+              name: 'Tasa',
+              text: 'CL→VE {{RATE:CL_VE}}',
+              fontFamily: 'Montserrat',
+              fontWeight: 800,
+            },
+          ],
+        }),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(saveAdRes.status).toBe(200);
+
+    const publicAdsRes = await worker.fetch(
+      new Request('http://localhost/api/public/ads'),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(publicAdsRes.status).toBe(200);
+    const publicAdsBody = (await publicAdsRes.json()) as {
+      campaigns: Array<{ id: string }>;
+      dynamicContext: { routes: Array<{ originCode: string; destCode: string; rate: number }> };
+    };
+    expect(publicAdsBody.campaigns).toHaveLength(7);
+    expect(publicAdsBody.campaigns[0].id).toBe('camp_1');
+    expect(publicAdsBody.campaigns.some((c) => c.id === 'native-chile')).toBe(true);
+    expect(publicAdsBody.dynamicContext.routes.some((r) => r.originCode === 'CL' && r.destCode === 'VE')).toBe(true);
+    // Seguridad: el endpoint público nunca expone precios USDT ni márgenes
+    expect(JSON.stringify(publicAdsBody)).not.toContain('usdt_buy_price');
+    expect(JSON.stringify(publicAdsBody)).not.toContain('individual_profit_pct');
+
+    // Render PNG pregenerado por campaña
+    const uploadRenderRes = await worker.fetch(
+      new Request('http://localhost/api/admin/ads/camp_1/render', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'image/png',
+          Authorization: `Bearer ${token}`,
+          'X-WCAMBIOS-PIN': '111111',
+        },
+        body: new Uint8Array(512),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(uploadRenderRes.status).toBe(200);
+
+    const getRenderRes = await worker.fetch(
+      new Request('http://localhost/api/public/ads/render/camp_1?v=1700000000'),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(getRenderRes.status).toBe(200);
+    expect(getRenderRes.headers.get('Content-Type')).toBe('image/png');
+
+    const dailyRes = await worker.fetch(new Request('http://localhost/api/public/daily-rates'), env, {} as ExecutionContext);
+    expect(dailyRes.status).toBe(200);
+    const dailyBody = (await dailyRes.json()) as { routes: Array<{ originCode: string; rate: number }> };
+    expect(dailyBody.routes.length).toBeGreaterThanOrEqual(2);
+    expect(JSON.stringify(dailyBody)).not.toContain('usdt');
+
+    // Toggle visibilidad rápido sin PIN
+    const toggleVis = await worker.fetch(
+      new Request('http://localhost/api/admin/ads/camp_1/visibility', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ showClient: false }),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(toggleVis.status).toBe(200);
+
+    const afterHideRes = await worker.fetch(new Request('http://localhost/api/public/ads'), env, {} as ExecutionContext);
+    const afterHide = (await afterHideRes.json()) as { campaigns: Array<{ id: string }> };
+    expect(afterHide.campaigns.some((c) => c.id === 'camp_1')).toBe(false);
+    expect(afterHide.campaigns).toHaveLength(6);
+
+    // Duplicar publicidad (sin PIN): clona justo después de la original manteniendo binarios aislados
+    const dupRes = await worker.fetch(
+      new Request('http://localhost/api/admin/ads/camp_1/duplicate', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(dupRes.status).toBe(200);
+    const dupBody = (await dupRes.json()) as {
+      ok: boolean;
+      duplicatedId: string;
+      campaigns: Array<{
+        id: string;
+        title: string;
+        layers: Array<{ type: string; assetKey?: string }>;
+      }>;
+    };
+    expect(dupBody.ok).toBe(true);
+    const origIdx = dupBody.campaigns.findIndex((c) => c.id === 'camp_1');
+    expect(origIdx).toBeGreaterThanOrEqual(0);
+    expect(dupBody.campaigns[origIdx + 1].id).toBe(dupBody.duplicatedId);
+    expect(dupBody.campaigns[origIdx + 1].title).toBe('Tasa Chile VE (Copia)');
+    expect(dupBody.campaigns[origIdx + 1].layers[0].assetKey).not.toBe('ad-img-1');
+
+    // Eliminar requiere PIN válido
+    const delNoPin = await worker.fetch(
+      new Request('http://localhost/api/admin/ads/camp_1', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(delNoPin.status).toBe(403);
+
+    const delOk = await worker.fetch(
+      new Request('http://localhost/api/admin/ads/camp_1', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}`, 'X-WCAMBIOS-PIN': '111111' },
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(delOk.status).toBe(200);
+
+    // La copia conserva su propio binario render y activo aislado tras eliminar la original
+    const dupRenderAfterDelete = await worker.fetch(
+      new Request(`http://localhost/api/public/ads/render/${encodeURIComponent(dupBody.duplicatedId)}`),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(dupRenderAfterDelete.status).toBe(200);
   });
 });

@@ -4,6 +4,24 @@
 @import "@fontsource/roboto/700.css";
 @import "@fontsource/roboto/800.css";
 @import "@fontsource/roboto/900.css";
+@import "@fontsource/montserrat/100.css";
+@import "@fontsource/montserrat/100-italic.css";
+@import "@fontsource/montserrat/200.css";
+@import "@fontsource/montserrat/200-italic.css";
+@import "@fontsource/montserrat/300.css";
+@import "@fontsource/montserrat/300-italic.css";
+@import "@fontsource/montserrat/400.css";
+@import "@fontsource/montserrat/400-italic.css";
+@import "@fontsource/montserrat/500.css";
+@import "@fontsource/montserrat/500-italic.css";
+@import "@fontsource/montserrat/600.css";
+@import "@fontsource/montserrat/600-italic.css";
+@import "@fontsource/montserrat/700.css";
+@import "@fontsource/montserrat/700-italic.css";
+@import "@fontsource/montserrat/800.css";
+@import "@fontsource/montserrat/800-italic.css";
+@import "@fontsource/montserrat/900.css";
+@import "@fontsource/montserrat/900-italic.css";
 @import "tailwindcss";
 @source "../";
 @custom-variant dark (&:where(.dark, .dark *));
@@ -152,6 +170,57 @@
 
 .animate-toast-down {
   animation: wc-toast-down 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes wc-splash-in {
+  0% {
+    opacity: 0;
+    transform: scale(1.08);
+    filter: brightness(0.85);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
+
+@keyframes wc-splash-out {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes wc-splash-glow {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.04);
+  }
+}
+
+.wc-splash-enter {
+  will-change: transform, opacity;
+  animation: wc-splash-in 480ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.wc-splash-exit {
+  will-change: transform, opacity;
+  animation: wc-splash-out 380ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.wc-splash-glow {
+  will-change: transform, opacity;
+  animation: wc-splash-glow 1.8s ease-in-out infinite;
 }
 
 @utility bg-app {

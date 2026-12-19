@@ -53,7 +53,7 @@ export function PinModal({
           onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
           placeholder="000000"
           startAdornment={<KeyRound className="h-4 w-4 text-muted" />}
-          className="rounded-xl px-8 text-center text-xl font-extrabold tracking-[0.4em] sm:text-xl"
+          className="rounded-md px-8 text-center text-xl font-extrabold tracking-[0.4em] sm:text-xl"
         />
         <div className="grid grid-cols-2 gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>

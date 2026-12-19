@@ -1,13 +1,14 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { accountsRoutes } from './routes/accounts.routes.ts';
+import { adsRoutes } from './routes/ads.routes.ts';
 import { authRoutes } from './routes/auth.routes.ts';
 import { binanceRoutes } from './routes/binance.routes.ts';
 import { flyersRoutes } from './routes/flyers.routes.ts';
 import { publicRoutes } from './routes/public.routes.ts';
 import { ratesRoutes } from './routes/rates.routes.ts';
 import { settingsRoutes } from './routes/settings.routes.ts';
-import { runUnstableCronTick } from './services/unstable-cron.service.ts';
+import { runSupabaseKeepAliveIfDue, runUnstableCronTick } from './services/unstable-cron.service.ts';
 import type { AppBindings } from './types.ts';
 
 const app = new Hono<{ Bindings: AppBindings }>();
@@ -16,7 +17,7 @@ app.use(
   '/api/*',
   cors({
     origin: (origin) => origin || '*',
-    allowHeaders: ['Content-Type', 'Authorization'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-WCAMBIOS-PIN'],
     allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     maxAge: 86400,
   }),
@@ -29,6 +30,7 @@ app.route('/api/public', publicRoutes);
 app.route('/api/admin', ratesRoutes);
 app.route('/api/admin/binance', binanceRoutes);
 app.route('/api/admin/flyers', flyersRoutes);
+app.route('/api/admin/ads', adsRoutes);
 app.route('/api/admin/accounts', accountsRoutes);
 app.route('/api/admin/settings', settingsRoutes);
 
@@ -43,9 +45,14 @@ export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledEvent, env: AppBindings, ctx: ExecutionContext) {
     ctx.waitUntil(
-      runUnstableCronTick(env).catch((err) => {
-        console.error('Unstable cron error:', err);
-      }),
+      Promise.all([
+        runUnstableCronTick(env).catch((err) => {
+          console.error('Unstable cron error:', err);
+        }),
+        runSupabaseKeepAliveIfDue(env).catch((err) => {
+          console.error('Supabase keep-alive error:', err);
+        }),
+      ]),
     );
   },
 };

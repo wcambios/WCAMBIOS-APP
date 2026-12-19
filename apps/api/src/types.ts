@@ -1,4 +1,8 @@
-import type { CountryCode } from '@wcambios/domain';
+import type {
+  CountryCode,
+  DynamicDollarEntry,
+  DynamicRechargeEntry,
+} from '@wcambios/domain';
 
 export interface AppBindings {
   DB: D1Database;
@@ -7,6 +11,11 @@ export interface AppBindings {
   PIN_GENERAL: string;
   PIN_PERU: string;
   JWT_SECRET: string;
+  BINANCE_RELAY_URL?: string;
+  BINANCE_RELAY_SECRET?: string;
+  BINANCE_RELAY_REGION?: string;
+  SUPABASE_KEEPALIVE_URL?: string;
+  SUPABASE_KEEPALIVE_KEY?: string;
 }
 
 export interface CountryRow {
@@ -71,12 +80,16 @@ export interface PublicRatesSnapshot {
     euro: number;
     official: number;
   };
+  referenceDollars?: DynamicDollarEntry[];
+  flyerNotes?: Partial<Record<CountryCode, { noteBox1: string; noteBox2: string }>>;
+  mobileRecharges?: DynamicRechargeEntry[];
   routes: Record<
     string,
     {
       originCode: CountryCode;
       destCode: CountryCode;
       rate: number;
+      decimals?: number;
       parallelDollar: number;
       officialDollar: number;
       euroDollar?: number;

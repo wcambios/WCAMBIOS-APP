@@ -1,5 +1,7 @@
+import { DEFAULT_BRAND_SPLASH_CONFIG, type AdCampaign, type BrandSplashConfig } from '@wcambios/domain';
+import { setCachedBrandLogoVersion, setCachedBrandSplashConfig } from '@wcambios/ui';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { adminApi } from '../services/adminApi.ts';
+import { API_BASE, adminApi } from '../services/adminApi.ts';
 import type { CountryRow, ExchangeRouteRow, ReferenceDollarRow, UnstableStatus } from '../types/admin.ts';
 
 interface AdminDataContextValue {
@@ -9,12 +11,19 @@ interface AdminDataContextValue {
   lastPublishedAt: number;
   lastP2PSyncAt: string;
   lastFlyersAt: number;
+  brandLogoUpdatedAt: number;
+  brandSplash: BrandSplashConfig;
+  adCampaigns: AdCampaign[];
   unstable: UnstableStatus;
   loading: boolean;
-  refreshState: () => Promise<void>;
+  reloading: boolean;
+  refreshState: (silentHeader?: boolean) => Promise<void>;
   setRoutes: (routes: ExchangeRouteRow[]) => void;
   setCountries: (countries: CountryRow[]) => void;
   setReferenceDollars: (dollars: ReferenceDollarRow[]) => void;
+  setBrandLogoUpdatedAt: (ts: number) => void;
+  setBrandSplash: (cfg: BrandSplashConfig) => void;
+  setAdCampaigns: (campaigns: AdCampaign[]) => void;
 }
 
 const AdminDataContext = createContext<AdminDataContextValue | null>(null);
@@ -26,6 +35,9 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
   const [lastPublishedAt, setLastPublishedAt] = useState(0);
   const [lastP2PSyncAt, setLastP2PSyncAt] = useState('');
   const [lastFlyersAt, setLastFlyersAt] = useState(0);
+  const [brandLogoUpdatedAt, setBrandLogoUpdatedAtState] = useState(0);
+  const [brandSplash, setBrandSplashState] = useState<BrandSplashConfig>(DEFAULT_BRAND_SPLASH_CONFIG);
+  const [adCampaigns, setAdCampaigns] = useState<AdCampaign[]>([]);
   const [unstable, setUnstable] = useState<UnstableStatus>({
     active: false,
     intervalMinutes: 15,
@@ -34,25 +46,44 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
     deactivatedAt: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [reloading, setReloading] = useState(false);
 
-  const refreshState = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await adminApi.getCalculatorState();
-      setCountries(data.countries);
-      setRoutes(data.routes);
-      setReferenceDollars(data.referenceDollars);
-      setLastPublishedAt(data.lastPublishedAt);
-      setLastP2PSyncAt(data.lastP2PSyncAt || '');
-      setLastFlyersAt(data.lastFlyersAt || 0);
-      setUnstable(data.unstable);
-    } finally {
-      setLoading(false);
-    }
+  const setBrandLogoUpdatedAt = useCallback((ts: number) => {
+    setBrandLogoUpdatedAtState(ts);
+    setCachedBrandLogoVersion(API_BASE, ts);
   }, []);
 
+  const setBrandSplash = useCallback((cfg: BrandSplashConfig) => {
+    setBrandSplashState(cfg);
+    setCachedBrandSplashConfig(API_BASE, cfg);
+  }, []);
+
+  const refreshState = useCallback(
+    async (silentHeader = false) => {
+      if (silentHeader) setReloading(true);
+      else setLoading(true);
+      try {
+        const data = await adminApi.getCalculatorState();
+        setCountries(data.countries);
+        setRoutes(data.routes);
+        setReferenceDollars(data.referenceDollars);
+        setLastPublishedAt(data.lastPublishedAt);
+        setLastP2PSyncAt(data.lastP2PSyncAt || '');
+        setLastFlyersAt(data.lastFlyersAt || 0);
+        setBrandLogoUpdatedAt(data.brandLogoUpdatedAt || 0);
+        if (data.brandSplash) setBrandSplash(data.brandSplash);
+        if (Array.isArray(data.adCampaigns)) setAdCampaigns(data.adCampaigns);
+        setUnstable(data.unstable);
+      } finally {
+        if (silentHeader) setReloading(false);
+        else setLoading(false);
+      }
+    },
+    [setBrandLogoUpdatedAt, setBrandSplash],
+  );
+
   useEffect(() => {
-    void refreshState();
+    void refreshState(false);
   }, [refreshState]);
 
   return (
@@ -64,12 +95,19 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
         lastPublishedAt,
         lastP2PSyncAt,
         lastFlyersAt,
+        brandLogoUpdatedAt,
+        brandSplash,
+        adCampaigns,
         unstable,
         loading,
+        reloading,
         refreshState,
         setRoutes,
         setCountries,
         setReferenceDollars,
+        setBrandLogoUpdatedAt,
+        setBrandSplash,
+        setAdCampaigns,
       }}
     >
       {children}

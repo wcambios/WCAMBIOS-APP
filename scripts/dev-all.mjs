@@ -17,16 +17,23 @@ function getLanIPv4() {
 }
 
 const SERVICES = [
-  { name: 'API', cwd: path.join(ROOT, 'apps', 'api'), cmd: 'npx wrangler dev --port 8787' },
+  { name: 'API', cwd: path.join(ROOT, 'apps', 'api'), cmd: 'npx wrangler dev --port 8787 --inspector-port 0' },
   { name: 'CLIENTE', cwd: ROOT, cmd: 'npm run dev -w @wcambios/cliente' },
   { name: 'ADMIN', cwd: ROOT, cmd: 'npm run dev -w @wcambios/admin' },
 ];
+
+const cleanEnv = { ...process.env };
+delete cleanEnv.http_proxy;
+delete cleanEnv.https_proxy;
+delete cleanEnv.HTTP_PROXY;
+delete cleanEnv.HTTPS_PROXY;
 
 const children = [];
 
 for (const svc of SERVICES) {
   const child = spawn(svc.cmd, {
     cwd: svc.cwd,
+    env: cleanEnv,
     shell: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -54,7 +61,16 @@ console.log(`API Worker      : http://127.0.0.1:8787\n`);
 
 function shutdown() {
   for (const child of children) {
-    if (!child.killed) child.kill();
+    if (!child.pid || child.killed) continue;
+    if (process.platform === 'win32') {
+      try {
+        spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+      } catch {
+        child.kill();
+      }
+    } else {
+      child.kill();
+    }
   }
   process.exit(0);
 }

@@ -1,15 +1,23 @@
-import { CALCULATOR_ORIGINS, type CountryCode } from '@wcambios/domain';
-import { getAllReferenceDollars, getAllRoutes } from '../repositories/rates.repo.ts';
+import { CALCULATOR_ORIGINS, calculateMobileRechargeCLP, type CountryCode } from '@wcambios/domain';
+import {
+  getAllReferenceDollars,
+  getAllRoutes,
+  getFlyerCountryNotes,
+  getMobileRecharges,
+} from '../repositories/rates.repo.ts';
 import { getSystemStates, setSystemState } from '../repositories/history.repo.ts';
 import { getPublicSnapshot, putPublicSnapshot } from '../repositories/kv-cache.repo.ts';
 import type { AppBindings, PublicRatesSnapshot } from '../types.ts';
+import { getBinanceRelayOptions } from './binance-p2p.service.ts';
 import { refreshReferenceDollars } from './dollar-feeds.service.ts';
 
 export async function buildAndStorePublicSnapshot(db: D1Database, kv: KVNamespace): Promise<PublicRatesSnapshot> {
-  const [routes, dollars, states] = await Promise.all([
+  const [routes, dollars, states, flyerNotesRaw, recharges] = await Promise.all([
     getAllRoutes(db),
     getAllReferenceDollars(db),
     getSystemStates(db),
+    getFlyerCountryNotes(db),
+    getMobileRecharges(db),
   ]);
 
   const dollarMap = new Map(dollars.map((d) => [d.country_code, d]));
@@ -25,6 +33,7 @@ export async function buildAndStorePublicSnapshot(db: D1Database, kv: KVNamespac
       originCode: route.origin_code,
       destCode: route.dest_code,
       rate,
+      decimals: route.decimals,
       parallelDollar: refDollar?.parallel_rate ?? 1,
       officialDollar: refDollar?.official_rate ?? 1,
       euroDollar: refDollar?.euro_rate ?? 0,
@@ -32,6 +41,15 @@ export async function buildAndStorePublicSnapshot(db: D1Database, kv: KVNamespac
       rateUnitLabel: route.rate_unit_label,
     };
   }
+
+  const clVeRate = snapshotRoutes.CL_VE?.rate ?? 0.948;
+  const mobileRechargesPublic = recharges.map((p) => ({
+    carrier: p.carrier,
+    amountBs: p.amountBs,
+    finalClp: calculateMobileRechargeCLP(p.amountBs, clVeRate, p.fixedMarkupClp, p.roundStepClp).finalClp,
+    showInFlyer: p.showInFlyer,
+    sortOrder: p.sortOrder,
+  }));
 
   const veDollar = dollarMap.get('VE');
   const publishedAt = Number(states.last_published_at) || Date.now();
@@ -44,6 +62,14 @@ export async function buildAndStorePublicSnapshot(db: D1Database, kv: KVNamespac
           official: veDollar.official_rate,
         }
       : undefined,
+    referenceDollars: dollars.map((d) => ({
+      countryCode: d.country_code,
+      parallelRate: d.parallel_rate,
+      officialRate: d.official_rate,
+      euroRate: d.euro_rate ?? 0,
+    })),
+    flyerNotes: flyerNotesRaw as PublicRatesSnapshot['flyerNotes'],
+    mobileRecharges: mobileRechargesPublic,
     routes: snapshotRoutes,
   };
 
@@ -67,7 +93,7 @@ export async function publishRatesToProduction(
   const originFilter = options?.originCode;
 
   if (options?.refreshFeeds !== false) {
-    await refreshReferenceDollars(env.DB);
+    await refreshReferenceDollars(env.DB, getBinanceRelayOptions(env));
   }
 
   if (originFilter) {

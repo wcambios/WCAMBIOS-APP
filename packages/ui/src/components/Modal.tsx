@@ -14,6 +14,8 @@ interface ModalProps {
   desktopInset?: boolean;
   compactHeader?: boolean;
   keyboardAware?: boolean;
+  closeOnBackdrop?: boolean;
+  bodyClassName?: string;
 }
 
 let openModalCount = 0;
@@ -30,6 +32,8 @@ export function Modal({
   desktopInset = false,
   compactHeader = false,
   keyboardAware = false,
+  closeOnBackdrop = true,
+  bodyClassName,
 }: ModalProps) {
   const [viewportBox, setViewportBox] = useState<{ height: number; offsetTop: number } | null>(null);
 
@@ -97,15 +101,17 @@ export function Modal({
             ? 'items-center px-3 py-3 sm:p-4'
             : 'items-end p-0 sm:items-center sm:p-4'
       }`}
-      onClick={onClose}
+      onClick={closeOnBackdrop ? onClose : undefined}
     >
       <div
+        role="dialog"
+        aria-modal="true"
         className={`flex w-full ${maxWidthClass} flex-col overflow-hidden bg-card shadow-2xl ${
           isEdgeLayout
-            ? 'h-dvh max-h-dvh rounded-none border-0 border-subtle sm:h-auto sm:max-h-[calc(100dvh-20px)] sm:rounded-2xl sm:border sm:border-subtle'
+            ? 'h-dvh max-h-dvh rounded-none border-0 border-subtle sm:h-auto sm:max-h-[calc(100dvh-20px)] sm:rounded-lg sm:border sm:border-subtle'
             : keyboardAware
-              ? 'max-h-[calc(100%-0.5rem)] rounded-2xl border border-subtle'
-              : 'max-h-[90dvh] rounded-t-2xl border border-subtle sm:rounded-2xl'
+              ? 'max-h-[calc(100%-0.5rem)] rounded-lg border border-subtle'
+              : 'max-h-[90dvh] rounded-t-lg border border-subtle sm:rounded-lg'
         }`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -122,16 +128,19 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-xl text-muted transition hover:bg-card-elevated hover:text-primary ${
-              compactHeader ? 'min-h-[34px] min-w-[34px]' : 'min-h-[38px] min-w-[38px]'
+            className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition hover:bg-card-elevated hover:text-primary ${
+              compactHeader ? 'min-h-[34px] min-w-[34px]' : 'min-h-[36px] min-w-[36px]'
             }`}
           >
             <X className="h-5 w-5" />
           </button>
         </div>
         <div
-          className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${
-            compactHeader || fullScreenMobile ? 'p-[5px] sm:p-3' : keyboardAware ? 'p-3 sm:p-4' : 'p-3 pb-5 sm:p-4'
+          className={`min-h-0 flex-1 ${
+            bodyClassName ??
+            `overflow-y-auto overscroll-contain ${
+              compactHeader || fullScreenMobile ? 'p-[5px] sm:p-3' : keyboardAware ? 'p-3 sm:p-4' : 'p-3 pb-5 sm:p-4'
+            }`
           }`}
         >
           {children}

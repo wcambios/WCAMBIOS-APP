@@ -145,10 +145,17 @@ export const MATRIX_DEST_ORDER: Record<CountryCode, CountryCode[]> = {
   ES: ['CL', 'VE', 'CO', 'PE', 'AR', 'EC', 'US', 'PA'],
 };
 
-export function sortRoutesForOrigin<T extends { dest_code: string }>(originCode: CountryCode, routes: T[]): T[] {
+export function sortRoutesForOrigin<T extends { dest_code?: string; destCode?: string }>(
+  originCode: CountryCode,
+  routes: T[],
+): T[] {
   const order = MATRIX_DEST_ORDER[originCode] || ALL_COUNTRY_ORDER;
   const rankMap = new Map<string, number>(order.map((code, idx) => [code, idx]));
-  return [...routes].sort((a, b) => (rankMap.get(a.dest_code) ?? 99) - (rankMap.get(b.dest_code) ?? 99));
+  return [...routes].sort(
+    (a, b) =>
+      (rankMap.get(a.dest_code ?? a.destCode ?? '') ?? 99) -
+      (rankMap.get(b.dest_code ?? b.destCode ?? '') ?? 99),
+  );
 }
 
 export function getAmountInputPrompt(originCode: CountryCode, destCode: CountryCode, mode: OperationMode): string {

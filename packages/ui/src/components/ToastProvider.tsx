@@ -59,7 +59,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             {toasts.map((t) => (
               <div
                 key={t.id}
-                className={`animate-toast-down pointer-events-auto flex min-h-[50px] w-full max-w-[calc(56rem-10px)] items-center gap-2.5 rounded-xl border py-2.5 pr-2.5 pl-4 text-sm font-semibold shadow-lg backdrop-blur-md ${
+                className={`animate-toast-down pointer-events-auto flex min-h-[50px] w-full max-w-[calc(56rem-10px)] items-center gap-2.5 rounded-md border py-2.5 pr-2.5 pl-4 text-sm font-semibold shadow-lg backdrop-blur-md ${
                   t.type === 'success'
                     ? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-100'
                     : t.type === 'error'
@@ -79,7 +79,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                   type="button"
                   onClick={() => dismissToast(t.id)}
                   aria-label="Cerrar notificación"
-                  className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg opacity-80 transition hover:bg-white/10 hover:opacity-100"
+                  className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded opacity-80 transition hover:bg-white/10 hover:opacity-100"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>

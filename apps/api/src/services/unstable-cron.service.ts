@@ -1,8 +1,55 @@
 import { clearAllManualRates } from '../repositories/rates.repo.ts';
 import { getSystemStates, setSystemState } from '../repositories/history.repo.ts';
 import type { AppBindings } from '../types.ts';
-import { BinanceP2PSyncIncompleteError, recalculateRoutesFromD1, syncBinanceP2P } from './binance-p2p.service.ts';
+import {
+  BinanceP2PSyncIncompleteError,
+  getBinanceRelayOptions,
+  recalculateRoutesFromD1,
+  syncBinanceP2P,
+} from './binance-p2p.service.ts';
 import { publishRatesToProduction } from './rates-publisher.service.ts';
+
+const SUPABASE_KEEPALIVE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+export async function runSupabaseKeepAliveIfDue(env: AppBindings): Promise<{
+  executed: boolean;
+  reason?: string;
+}> {
+  const url = env.SUPABASE_KEEPALIVE_URL?.trim();
+  const key = env.SUPABASE_KEEPALIVE_KEY?.trim();
+  if (!url || !key) {
+    return { executed: false, reason: 'not_configured' };
+  }
+
+  try {
+    const states = await getSystemStates(env.DB);
+    const lastPing = Number(states.supabase_last_ping_at) || 0;
+    const now = Date.now();
+    if (lastPing > 0 && now - lastPing < SUPABASE_KEEPALIVE_INTERVAL_MS) {
+      return { executed: false, reason: 'interval_not_elapsed' };
+    }
+
+    const headers: Record<string, string> = {
+      apikey: key,
+      Accept: 'application/json',
+    };
+    if (!key.startsWith('sb_publishable_')) {
+      headers.Authorization = `Bearer ${key}`;
+    }
+
+    const res = await fetch(url, { method: 'GET', headers });
+    if (!res.ok) {
+      console.warn(`Supabase keep-alive responded HTTP ${res.status}`);
+      return { executed: false, reason: `http_${res.status}` };
+    }
+
+    await setSystemState(env.DB, 'supabase_last_ping_at', String(now), now);
+    return { executed: true };
+  } catch (err) {
+    console.warn('Supabase keep-alive error:', err);
+    return { executed: false, reason: 'network_error' };
+  }
+}
 
 export async function runUnstableCronTick(env: AppBindings): Promise<{
   executed: boolean;
@@ -23,7 +70,7 @@ export async function runUnstableCronTick(env: AppBindings): Promise<{
   }
 
   try {
-    await syncBinanceP2P(env.DB);
+    await syncBinanceP2P(env.DB, getBinanceRelayOptions(env));
   } catch (err) {
     if (err instanceof BinanceP2PSyncIncompleteError) {
       console.warn('Unstable cron aborted (incomplete P2P sample):', err.message);

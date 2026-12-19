@@ -9,6 +9,8 @@ import {
 import { requireAdminAuth } from '../middlewares/master-auth.ts';
 import { verifyCountryCalculatorPin, verifyGeneralPin } from '../middlewares/pin-guard.ts';
 import { getSystemStates } from '../repositories/history.repo.ts';
+import { getAdCatalog } from '../repositories/ads-kv.repo.ts';
+import { getBrandLogoMeta, getBrandSplashConfig } from '../repositories/kv-cache.repo.ts';
 import {
   clearAllManualRates,
   getAllCountries,
@@ -24,11 +26,14 @@ export const ratesRoutes = new Hono<{ Bindings: AppBindings }>();
 ratesRoutes.use('*', requireAdminAuth);
 
 ratesRoutes.get('/calculator-state', async (c) => {
-  const [countries, routes, dollars, states] = await Promise.all([
+  const [countries, routes, dollars, states, brandMeta, brandSplash, adCatalog] = await Promise.all([
     getAllCountries(c.env.DB),
     getAllRoutes(c.env.DB),
     getAllReferenceDollars(c.env.DB),
     getSystemStates(c.env.DB),
+    getBrandLogoMeta(c.env.KV),
+    getBrandSplashConfig(c.env.KV),
+    getAdCatalog(c.env.KV),
   ]);
   return c.json({
     countries,
@@ -37,6 +42,9 @@ ratesRoutes.get('/calculator-state', async (c) => {
     lastPublishedAt: Number(states.last_published_at) || 0,
     lastP2PSyncAt: states.last_p2p_sync_at || '',
     lastFlyersAt: Number(states.last_flyers_at) || 0,
+    brandLogoUpdatedAt: brandMeta?.logoUpdatedAt || 0,
+    brandSplash,
+    adCampaigns: adCatalog.campaigns,
     unstable: {
       active: states.unstable_active === 'true',
       intervalMinutes: Number(states.unstable_interval_min) || 15,

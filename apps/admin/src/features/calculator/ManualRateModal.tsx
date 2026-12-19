@@ -38,7 +38,7 @@ export function ManualRateModal({
   return (
     <Modal open={open} onClose={onClose} title="Tasa Manual Temporal" maxWidthClass="max-w-sm">
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="rounded-xl border border-subtle bg-input p-3 text-xs">
+        <div className="rounded-md border border-subtle bg-input p-3 text-xs">
           <div className="font-bold text-primary">{routeLabel}</div>
           <div className="mt-0.5 text-muted">
             Tasa publicada actual:{' '}

@@ -1,10 +1,12 @@
-import { ConfirmModal, Input, SectionCard, Spinner } from '@wcambios/ui';
+import { Button, ConfirmModal, IconButton, Input, Modal, Spinner, SubCard } from '@wcambios/ui';
 import { BookMarked, Layers, Search, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { PinModal } from '../../components/PinModal.tsx';
 import type { SavedAccountRow } from '../../types/admin.ts';
 
 interface SavedAccountsCardProps {
+  open: boolean;
+  onClose: () => void;
   accounts: SavedAccountRow[];
   loading: boolean;
   copyingSeq: boolean;
@@ -15,6 +17,8 @@ interface SavedAccountsCardProps {
 }
 
 export function SavedAccountsCard({
+  open,
+  onClose,
   accounts,
   loading,
   copyingSeq,
@@ -43,96 +47,113 @@ export function SavedAccountsCard({
   }, [accounts, search]);
 
   return (
-    <SectionCard
-      title={`Agenda Guardada (${accounts.length})`}
-      icon={<BookMarked className="h-4 w-4 shrink-0 text-accent" />}
-      actions={
-        <>
+    <>
+      <Modal
+        open={open}
+        onClose={onClose}
+        fullScreenMobile
+        desktopInset
+        compactHeader
+        icon={<BookMarked className="h-4 w-4 shrink-0 text-accent" />}
+        title={`Agenda Guardada (${accounts.length})`}
+        maxWidthClass="max-w-2xl"
+        bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden p-[5px] sm:p-3"
+      >
+        <div className="flex shrink-0 items-center gap-1.5 border-b border-subtle pb-1.5 sm:gap-2 sm:pb-2">
           <Input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            onClear={() => setSearch('')}
             placeholder="Buscar nombre, banco, cuenta..."
             startAdornment={<Search className="h-4 w-4 text-muted" />}
-            className="rounded-xl text-xs font-normal sm:text-xs"
+            containerClassName="min-w-0 flex-1"
+            className="rounded-md text-xs font-normal sm:text-xs"
           />
           {accounts.length > 0 && (
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               onClick={() => setPinDeleteAllOpen(true)}
-              className="inline-flex min-h-[38px] cursor-pointer items-center gap-1 rounded-xl border border-rose-500/35 bg-rose-500/10 px-2.5 text-xs font-bold text-rose-500 shadow-btn transition hover:bg-rose-500/20"
+              className="shrink-0 gap-1 border-rose-500/35 bg-rose-500/10 text-xs font-bold text-rose-500 hover:border-rose-500/50 hover:bg-rose-500/20 hover:text-rose-500"
             >
               <Trash2 className="h-3.5 w-3.5" />
               Borrar todo
-            </button>
-          )}
-        </>
-      }
-    >
-      {loading ? (
-        <Spinner label="Cargando agenda..." />
-      ) : (
-        <div className="space-y-2.5">
-          {filteredAccounts.map((acc) => (
-            <div
-              key={acc.id}
-              className="overflow-hidden rounded-xl surface-subcard"
-            >
-              <div className="surface-subcard-header flex items-center justify-between gap-2 px-3 py-2">
-                <button
-                  type="button"
-                  onClick={() => onSelect(acc)}
-                  className="min-w-0 flex-1 cursor-pointer truncate text-left text-sm font-extrabold text-primary transition hover:text-accent"
-                >
-                  {acc.title}
-                </button>
-                {acc.created_at && (
-                  <span className="shrink-0 text-[10px] tabular-nums text-muted">{acc.created_at}</span>
-                )}
-              </div>
-              <div className="flex items-start justify-between gap-2 p-3">
-                <button
-                  type="button"
-                  onClick={() => onSelect(acc)}
-                  className="min-w-0 flex-1 cursor-pointer space-y-0.5 text-left transition hover:text-accent"
-                >
-                  <div className="text-xs font-semibold text-primary">{acc.holder_name}</div>
-                  <div className="truncate text-xs text-muted">
-                    {acc.bank_name} {acc.account_type ? `· ${acc.account_type}` : ''}
-                  </div>
-                  <div className="text-xs font-semibold tabular-nums text-accent">
-                    {acc.account_number} {acc.document_number ? `· Doc ${acc.document_number}` : ''}
-                  </div>
-                </button>
-                <div className="flex shrink-0 flex-col gap-1.5">
-                  <button
-                    type="button"
-                    disabled={copyingSeq}
-                    onClick={() => void onSequentialCopyItem(acc)}
-                    title="Copiado secuencial (300ms)"
-                    aria-label="Copiar cuenta secuencialmente"
-                    className="inline-flex min-h-[34px] min-w-[34px] cursor-pointer items-center justify-center rounded-lg border border-accent-subtle bg-accent-soft text-accent shadow-btn transition hover:opacity-80 disabled:opacity-50"
-                  >
-                    <Layers className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDeleteId(acc.id)}
-                    title="Eliminar cuenta"
-                    aria-label="Eliminar cuenta"
-                    className="inline-flex min-h-[34px] min-w-[34px] cursor-pointer items-center justify-center rounded-lg border border-rose-500/25 text-rose-500 transition hover:bg-rose-500/15"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
-          {filteredAccounts.length === 0 && (
-            <p className="py-5 text-center text-xs text-muted">Sin cuentas encontradas</p>
+            </Button>
           )}
         </div>
-      )}
+
+        <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain pt-1.5 pr-0.5 sm:space-y-2 sm:pt-2">
+          {loading ? (
+            <Spinner label="Cargando agenda..." />
+          ) : (
+            <>
+              {filteredAccounts.map((acc) => (
+                <SubCard
+                  key={acc.id}
+                  headerClassName="px-[5px] py-[5px] sm:px-2.5 sm:py-1.5"
+                  bodyClassName="flex items-start justify-between gap-2 p-[5px] sm:p-2"
+                  headerLeft={
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelect(acc);
+                        onClose();
+                      }}
+                      className="w-full cursor-pointer truncate text-left text-sm font-extrabold text-primary transition hover:text-accent"
+                    >
+                      {acc.title}
+                    </button>
+                  }
+                  headerRight={
+                    acc.created_at ? (
+                      <span className="text-[10px] tabular-nums text-muted">{acc.created_at}</span>
+                    ) : undefined
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelect(acc);
+                      onClose();
+                    }}
+                    className="min-w-0 flex-1 cursor-pointer space-y-0.5 text-left leading-tight transition hover:text-accent"
+                  >
+                    <div className="truncate text-xs font-bold tabular-nums text-accent">{acc.account_number || '-'}</div>
+                    <div className="truncate text-xs font-semibold tabular-nums text-primary">{acc.document_number || '-'}</div>
+                    <div className="truncate text-xs font-semibold text-primary">{acc.holder_name || '-'}</div>
+                    <div className="truncate text-xs text-muted">{acc.bank_name || '-'}</div>
+                    {acc.account_type && <div className="truncate text-[11px] font-medium text-muted">{acc.account_type}</div>}
+                  </button>
+                  <div className="flex shrink-0 flex-col gap-1">
+                    <IconButton
+                      variant="accentSoft"
+                      size="sm"
+                      disabled={copyingSeq}
+                      onClick={() => void onSequentialCopyItem(acc)}
+                      title="Copiado secuencial (300ms)"
+                      aria-label="Copiar cuenta secuencialmente"
+                    >
+                      <Layers className="h-3.5 w-3.5" />
+                    </IconButton>
+                    <IconButton
+                      variant="dangerSoft"
+                      size="sm"
+                      onClick={() => setConfirmDeleteId(acc.id)}
+                      title="Eliminar cuenta"
+                      aria-label="Eliminar cuenta"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </IconButton>
+                  </div>
+                </SubCard>
+              ))}
+              {filteredAccounts.length === 0 && (
+                <p className="py-5 text-center text-xs text-muted">Sin cuentas encontradas</p>
+              )}
+            </>
+          )}
+        </div>
+      </Modal>
 
       <ConfirmModal
         open={confirmDeleteId !== null}
@@ -167,6 +188,6 @@ export function SavedAccountsCard({
           }
         }}
       />
-    </SectionCard>
+    </>
   );
 }

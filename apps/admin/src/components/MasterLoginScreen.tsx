@@ -1,10 +1,11 @@
-import { Button, Input, ThemeToggleButton, useToast } from '@wcambios/ui';
+import { Button, Input, ThemeToggleButton, useBrandLogoUrl, useToast } from '@wcambios/ui';
 import { LockKeyhole } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { adminApi, setStoredToken } from '../services/adminApi.ts';
 
 export function MasterLoginScreen({ onSuccess }: { onSuccess: () => void }) {
   const { showToast } = useToast();
+  const { src: logoSrc, handleError: handleLogoError } = useBrandLogoUrl();
   const [masterKey, setMasterKey] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -31,13 +32,14 @@ export function MasterLoginScreen({ onSuccess }: { onSuccess: () => void }) {
       </div>
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-sm space-y-5 rounded-2xl border border-subtle bg-card p-6 shadow-xl"
+        className="w-full max-w-sm space-y-5 rounded-lg border border-subtle bg-card p-6 shadow-xl"
       >
         <div className="flex flex-col items-center gap-2 text-center">
           <img
-            src="/logo.webp"
+            src={logoSrc}
             alt="WCAMBIOS"
-            className="h-16 w-16 rounded-2xl border border-subtle bg-[#0B0F17] p-1 object-contain"
+            onError={handleLogoError}
+            className="h-16 w-16 rounded-lg border border-subtle bg-[#0B0F17] p-1 object-contain"
           />
           <h1 className="text-xl font-extrabold tracking-tight">WCAMBIOS Admin 2.0</h1>
           <p className="text-xs text-muted">Ingresa la Clave Maestra para desbloquear el panel</p>
@@ -53,7 +55,7 @@ export function MasterLoginScreen({ onSuccess }: { onSuccess: () => void }) {
             onChange={(e) => setMasterKey(e.target.value)}
             placeholder="•••••••••"
             startAdornment={<LockKeyhole className="h-4 w-4 text-muted" />}
-            className="rounded-xl text-base font-bold tracking-widest sm:text-base"
+            className="rounded-md text-base font-bold tracking-widest sm:text-base"
           />
         </div>
 

@@ -1,5 +1,8 @@
 import type {
   AccountSaveInput,
+  AdCampaign,
+  BrandSplashConfig,
+  BrandSplashLayoutUpdate,
   CountryCode,
   MatrixUpdatePayload,
   UsdtPriceRow,
@@ -36,6 +39,14 @@ export class ApiError extends Error {
   }
 }
 
+export interface DollarRefreshWarning {
+  countryCode: string;
+  source: string;
+  status?: number;
+  detail: string;
+  fallbackApplied: string;
+}
+
 export const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 const TOKEN_KEY = 'wcambios_admin_jwt';
 
@@ -58,14 +69,29 @@ export function setStoredToken(token: string) {
 
 async function apiJson<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getStoredToken();
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options.headers || {}),
-    },
-  });
+  const isDefaultGet = (!options.method || options.method.toUpperCase() === 'GET') && !options.signal;
+  const controller = isDefaultGet ? new AbortController() : null;
+  const timer = controller ? globalThis.setTimeout(() => controller.abort(), 15_000) : null;
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      signal: options.signal ?? controller?.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(options.headers || {}),
+      },
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError('Tiempo de espera agotado al conectar con el servidor.', { status: 408, code: 'TIMEOUT' });
+    }
+    throw err;
+  } finally {
+    if (timer !== null) globalThis.clearTimeout(timer);
+  }
   const data = (await res.json().catch(() => ({}))) as T & {
     error?: string;
     code?: string;
@@ -106,6 +132,9 @@ export const adminApi = {
       lastPublishedAt: number;
       lastP2PSyncAt: string;
       lastFlyersAt: number;
+      brandLogoUpdatedAt?: number;
+      brandSplash?: BrandSplashConfig;
+      adCampaigns?: AdCampaign[];
       unstable: UnstableStatus;
     }>('/api/admin/calculator-state'),
 
@@ -198,9 +227,12 @@ export const adminApi = {
 
   getSettings: () => apiJson<SettingsPayload>('/api/admin/settings'),
   refreshDollars: () =>
-    apiJson<{ ok: boolean; referenceDollars: ReferenceDollarRow[] }>('/api/admin/settings/dollars/refresh', {
-      method: 'POST',
-    }),
+    apiJson<{ ok: boolean; referenceDollars: ReferenceDollarRow[]; warnings?: DollarRefreshWarning[] }>(
+      '/api/admin/settings/dollars/refresh',
+      {
+        method: 'POST',
+      },
+    ),
   updateDollar: (payload: {
     countryCode: CountryCode;
     parallelRate: number;
@@ -236,4 +268,133 @@ export const adminApi = {
       method: 'PUT',
       body: JSON.stringify({ noteBox1, noteBox2 }),
     }),
+  uploadBrandLogo: async (blob: Blob, pin: string): Promise<{ ok: boolean; brandLogoUpdatedAt: number }> => {
+    const token = getStoredToken();
+    const res = await fetch(`${API_BASE}/api/admin/settings/brand/logo`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': blob.type || 'image/webp',
+        'X-WCAMBIOS-PIN': pin,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: blob,
+    });
+    if (!res.ok) {
+      const errData = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errData.error || 'Error guardando logo en KV');
+    }
+    return res.json();
+  },
+  resetBrandLogo: (pin: string) =>
+    apiJson<{ ok: boolean; brandLogoUpdatedAt: number }>('/api/admin/settings/brand/logo', {
+      method: 'DELETE',
+      headers: { 'X-WCAMBIOS-PIN': pin },
+    }),
+  uploadSplashAsset: async (
+    slot: string,
+    blob: Blob,
+    pin: string,
+  ): Promise<{ ok: boolean; slot: string; updatedAt: number }> => {
+    const token = getStoredToken();
+    const res = await fetch(`${API_BASE}/api/admin/settings/brand/splash-asset/${encodeURIComponent(slot)}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': blob.type || 'image/webp',
+        'X-WCAMBIOS-PIN': pin,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: blob,
+    });
+    if (!res.ok) {
+      const errData = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errData.error || 'Error subiendo imagen de splash');
+    }
+    return res.json();
+  },
+  saveSplashConfig: (payload: BrandSplashLayoutUpdate, pin: string) =>
+    apiJson<{ ok: boolean; brandSplash: BrandSplashConfig }>('/api/admin/settings/brand/splash-config', {
+      method: 'PUT',
+      headers: { 'X-WCAMBIOS-PIN': pin },
+      body: JSON.stringify(payload),
+    }),
+  resetSplashConfig: (pin: string) =>
+    apiJson<{ ok: boolean; brandSplash: BrandSplashConfig }>('/api/admin/settings/brand/splash', {
+      method: 'DELETE',
+      headers: { 'X-WCAMBIOS-PIN': pin },
+    }),
+
+  getAdCampaigns: () => apiJson<{ campaigns: AdCampaign[] }>('/api/admin/ads'),
+  uploadAdAsset: async (
+    assetKey: string,
+    blob: Blob,
+    pin: string,
+  ): Promise<{ ok: boolean; assetKey: string; updatedAt: number }> => {
+    const token = getStoredToken();
+    const res = await fetch(`${API_BASE}/api/admin/ads/asset/${encodeURIComponent(assetKey)}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': blob.type || 'image/webp',
+        'X-WCAMBIOS-PIN': pin,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: blob,
+    });
+    if (!res.ok) {
+      const errData = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errData.error || 'Error subiendo imagen de publicidad');
+    }
+    return res.json();
+  },
+  saveAdCampaign: (campaign: AdCampaign, pin: string) =>
+    apiJson<{ ok: boolean; campaigns: AdCampaign[] }>(`/api/admin/ads/${encodeURIComponent(campaign.id)}`, {
+      method: 'PUT',
+      headers: { 'X-WCAMBIOS-PIN': pin },
+      body: JSON.stringify(campaign),
+    }),
+  toggleAdVisibility: (id: string, patch: { showAdmin?: boolean; showClient?: boolean }) =>
+    apiJson<{ ok: boolean; campaigns: AdCampaign[] }>(`/api/admin/ads/${encodeURIComponent(id)}/visibility`, {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    }),
+  reorderAdCampaigns: (orderedIds: string[]) =>
+    apiJson<{ ok: boolean; campaigns: AdCampaign[] }>('/api/admin/ads/reorder', {
+      method: 'PUT',
+      body: JSON.stringify({ orderedIds }),
+    }),
+  duplicateAdCampaign: (id: string) =>
+    apiJson<{ ok: boolean; campaigns: AdCampaign[]; duplicatedId?: string }>(
+      `/api/admin/ads/${encodeURIComponent(id)}/duplicate`,
+      { method: 'POST' },
+    ),
+  deleteAdCampaign: (id: string, pin: string) =>
+    apiJson<{ ok: boolean; campaigns: AdCampaign[] }>(`/api/admin/ads/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { 'X-WCAMBIOS-PIN': pin },
+    }),
+  restoreDefaultAds: (pin: string) =>
+    apiJson<{ ok: boolean; campaigns: AdCampaign[] }>('/api/admin/ads/restore-defaults', {
+      method: 'POST',
+      headers: { 'X-WCAMBIOS-PIN': pin },
+    }),
+  uploadAdRender: async (
+    id: string,
+    blob: Blob,
+    pin: string,
+  ): Promise<{ ok: boolean; campaigns: AdCampaign[] }> => {
+    const token = getStoredToken();
+    const res = await fetch(`${API_BASE}/api/admin/ads/${encodeURIComponent(id)}/render`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'image/png',
+        'X-WCAMBIOS-PIN': pin,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: blob,
+    });
+    if (!res.ok) {
+      const errData = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errData.error || 'Error guardando PNG de publicidad');
+    }
+    return res.json();
+  },
 };

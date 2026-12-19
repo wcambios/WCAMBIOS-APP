@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource/montserrat": "^5.3.1",
     "@fontsource/roboto": "^5.3.1",
     "@wcambios/domain": "*",
     "lucide-react": "^0.484.0"

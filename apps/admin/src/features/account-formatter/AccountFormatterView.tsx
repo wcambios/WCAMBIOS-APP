@@ -1,10 +1,10 @@
 import {
   formatRawAccountText,
-  getAutocompleteSuggestions,
+  getBankSelectOptions,
   isInvalidAccountValue,
 } from '@wcambios/domain';
-import { Button, Input, SectionCard, copyToClipboard, useToast } from '@wcambios/ui';
-import { ClipboardPaste, Copy, CreditCard, Eraser, Layers, Save, Wand2 } from 'lucide-react';
+import { BankCombobox, Button, IconButton, Input, SectionCard, Textarea, copyToClipboard, useToast } from '@wcambios/ui';
+import { BookMarked, ClipboardPaste, Copy, CreditCard, Eraser, Layers, Save, Wand2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { adminApi } from '../../services/adminApi.ts';
 import type { SavedAccountRow } from '../../types/admin.ts';
@@ -32,9 +32,10 @@ export function AccountFormatterView() {
   const [loading, setLoading] = useState(true);
   const [copyingSeq, setCopyingSeq] = useState(false);
   const [pasteHighlight, setPasteHighlight] = useState(false);
+  const [agendaOpen, setAgendaOpen] = useState(false);
   const rawTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
-  const bankSuggestions = useMemo(() => getAutocompleteSuggestions(), []);
+  const bankSelectOptions = useMemo(() => getBankSelectOptions(), []);
 
   useEffect(() => {
     try {
@@ -236,51 +237,64 @@ export function AccountFormatterView() {
     .join('\n');
 
   const fieldDefs = [
-    { label: 'Banco / Compañía', value: bankName, set: setBankName, placeholder: 'Banco (ej: 0102 BANCO DE VENEZUELA)', list: 'wcambios-banks', mono: false },
     { label: 'Cuenta / Teléfono / CCI', value: accountNumber, set: setAccountNumber, placeholder: 'Cuenta (20 dígitos) / Teléfono / CCI', mono: true },
     { label: 'Cédula / DNI / RIF', value: documentNumber, set: setDocumentNumber, placeholder: 'Cédula / DNI / RIF', mono: true },
     { label: 'Nombre del Titular', value: holderName, set: setHolderName, placeholder: 'Nombre del Titular', mono: false },
-    { label: 'Tipo de Cuenta', value: accountType, set: setAccountType, placeholder: 'CORRIENTE / AHORRO / PAGO MÓVIL', mono: false },
   ];
 
+  const renderTextField = (f: (typeof fieldDefs)[number]) => {
+    const invalid = f.value.trim().length > 0 && isInvalidAccountValue(f.value);
+    return (
+      <div key={f.label}>
+        <label className="mb-0.5 block text-[11px] leading-tight font-semibold text-muted">{f.label}</label>
+        <Input
+          type="text"
+          value={f.value}
+          onChange={(e) => f.set(e.target.value)}
+          onClear={() => f.set('')}
+          placeholder={f.placeholder}
+          className={`rounded-md px-2.5 text-sm font-semibold sm:text-sm ${
+            invalid ? 'border-rose-500/60 bg-rose-500/5 text-rose-500' : 'text-primary'
+          } ${f.mono ? 'font-bold tabular-nums' : ''}`}
+          endAdornment={
+            <IconButton
+              variant="ghost"
+              size="xs"
+              onClick={() => void copySingleField(f.value, f.label)}
+              title={`Copiar ${f.label}`}
+              className="min-h-[28px] min-w-[28px]"
+            >
+              <Copy className="h-3.5 w-3.5" />
+            </IconButton>
+          }
+        />
+      </div>
+    );
+  };
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-2 sm:space-y-3">
       <SectionCard
         title="Formateador de Cuentas y Pago Móvil"
         icon={<CreditCard className="h-4 w-4 shrink-0 text-accent" />}
         badge={
           detectedMode ? (
-            <span className="rounded-lg bg-accent-soft px-2 py-0.5 text-[10px] font-bold text-accent">
+            <span className="rounded bg-accent-soft px-2 py-0.5 text-[10px] font-bold text-accent">
               {detectedMode}
             </span>
           ) : undefined
         }
-        actions={
-          <>
-            <Button variant="secondary" onClick={() => void handlePasteRaw()} className="min-h-[38px] px-2.5 text-xs">
-              <ClipboardPaste className="h-3.5 w-3.5 text-accent" />
-              Pegar
-            </Button>
-            <Button variant="secondary" onClick={handleClearAllFields} className="min-h-[38px] px-2.5 text-xs">
-              <Eraser className="h-3.5 w-3.5 text-rose-500" />
-              Borrar / Nueva
-            </Button>
-            <Button onClick={handleParse} className="min-h-[38px] px-3 text-xs">
-              <Wand2 className="h-3.5 w-3.5" />
-              Extraer
-            </Button>
-          </>
-        }
         footer={
-          <div className="grid gap-2 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
             <Button
               onClick={() =>
                 void runSequentialCopyValues({ accountType, bankName, holderName, documentNumber, accountNumber })
               }
               disabled={copyingSeq}
+              className="whitespace-nowrap px-2 text-xs sm:px-3"
             >
-              <Layers className="h-4 w-4" />
-              {copyingSeq ? 'Copiando...' : 'Copiado Secuencial (300ms)'}
+              <Layers className="h-4 w-4 shrink-0" />
+              <span>{copyingSeq ? 'Copiando...' : 'Copia Secuencia'}</span>
             </Button>
             <Button
               variant="secondary"
@@ -292,79 +306,98 @@ export function AccountFormatterView() {
                 const ok = await copyToClipboard(consolidatedBlock);
                 showToast(ok ? 'Bloque formateado copiado' : 'No se pudo copiar al portapapeles', ok ? 'success' : 'error');
               }}
+              className="whitespace-nowrap px-2 text-xs sm:px-3"
             >
-              <Copy className="h-4 w-4" />
-              Copiar Bloque
+              <Copy className="h-4 w-4 shrink-0" />
+              <span>Copiar Bloque</span>
             </Button>
-            <Button variant="secondary" onClick={() => void handleSaveAccount()}>
-              <Save className="h-4 w-4 text-accent" />
-              {editingId ? 'Actualizar Agenda' : 'Guardar en Agenda'}
+            <Button
+              variant="secondary"
+              onClick={() => void handleSaveAccount()}
+              className="whitespace-nowrap px-2 text-xs sm:px-3"
+            >
+              <Save className="h-4 w-4 shrink-0 text-accent" />
+              <span>{editingId ? 'Actualizar Agenda' : 'Guardar Agenda'}</span>
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => setAgendaOpen(true)}
+              className="whitespace-nowrap px-2 text-xs sm:px-3"
+            >
+              <BookMarked className="h-4 w-4 shrink-0 text-accent" />
+              <span>Ver Agenda ({accounts.length})</span>
             </Button>
           </div>
         }
       >
-        <textarea
-          ref={rawTextareaRef}
-          rows={3}
-          value={rawText}
-          onChange={(e) => setRawText(e.target.value)}
-          placeholder="Pega aquí el mensaje crudo del cliente (Banco, Cuenta/Pago Móvil, Cédula/DNI, Nombre)..."
-          className={`w-full rounded-xl border bg-input p-3 text-sm text-primary placeholder:text-muted/60 focus:border-blue-500 focus:outline-none ${
-            pasteHighlight ? 'border-blue-500 ring-2 ring-blue-500/30' : 'border-subtle'
-          }`}
-        />
+        <div className="space-y-1.5">
+          <Textarea
+            ref={rawTextareaRef}
+            rows={6}
+            highlighted={pasteHighlight}
+            value={rawText}
+            onChange={(e) => setRawText(e.target.value)}
+            placeholder="Pega aquí el mensaje crudo del cliente (Banco, Cuenta/Pago Móvil, Cédula/DNI, Nombre)..."
+            className="p-2 text-sm leading-snug"
+          />
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            <Button variant="secondary" onClick={() => void handlePasteRaw()} className="px-2.5 text-xs">
+              <ClipboardPaste className="h-3.5 w-3.5 text-accent" />
+              Pegar
+            </Button>
+            <Button variant="secondary" onClick={handleClearAllFields} className="px-2.5 text-xs">
+              <Eraser className="h-3.5 w-3.5 text-rose-500" />
+              Borrar
+            </Button>
+            <Button onClick={handleParse} className="px-3 text-xs">
+              <Wand2 className="h-3.5 w-3.5" />
+              Ejecutar
+            </Button>
+          </div>
+        </div>
 
-        <div className="grid gap-2 sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            <label className="mb-1 block text-[11px] font-semibold text-muted">
-              Título / Alias en Agenda {editingId && <span className="text-accent">(Editando existente)</span>}
+        <div className="grid gap-1.5 sm:grid-cols-2 sm:gap-2">
+          <div>
+            <label className="mb-0.5 block text-[11px] leading-tight font-semibold text-muted">
+              Título / Alias en Agenda {editingId && <span className="text-accent">(Editando)</span>}
             </label>
             <Input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
+              onClear={() => setTitle('')}
               placeholder="Título / Alias en Agenda (ej: CLIENTE JUAN)"
-              className="rounded-xl px-3 text-sm font-semibold sm:text-sm"
+              className="rounded-md px-2.5 text-sm font-semibold sm:text-sm"
             />
           </div>
 
-          {fieldDefs.map((f) => {
-            const invalid = f.value.trim().length > 0 && isInvalidAccountValue(f.value);
-            return (
-              <div key={f.label}>
-                <label className="mb-1 block text-[11px] font-semibold text-muted">{f.label}</label>
-                <Input
-                  type="text"
-                  list={f.list}
-                  value={f.value}
-                  onChange={(e) => f.set(e.target.value)}
-                  placeholder={f.placeholder}
-                  className={`rounded-xl px-3 text-sm font-semibold sm:text-sm ${
-                    invalid ? 'border-rose-500/60 bg-rose-500/5 text-rose-500' : 'text-primary'
-                  } ${f.mono ? 'font-bold tabular-nums' : ''}`}
-                  endAdornment={
-                    <button
-                      type="button"
-                      onClick={() => void copySingleField(f.value, f.label)}
-                      title={`Copiar ${f.label}`}
-                      className="inline-flex min-h-[30px] min-w-[30px] cursor-pointer items-center justify-center rounded-lg text-muted transition hover:bg-accent-soft hover:text-accent"
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                    </button>
-                  }
-                />
-              </div>
-            );
+          {fieldDefs.map(renderTextField)}
+
+          <div>
+            <label className="mb-0.5 block text-[11px] leading-tight font-semibold text-muted">Banco / Compañía</label>
+            <BankCombobox
+              value={bankName}
+              options={bankSelectOptions}
+              onChange={setBankName}
+              onCopy={() => void copySingleField(bankName, 'Banco / Compañía')}
+              placeholder="Banco (ej: 0102 BANCO DE VENEZUELA)"
+              invalid={bankName.trim().length > 0 && isInvalidAccountValue(bankName)}
+            />
+          </div>
+
+          {renderTextField({
+            label: 'Tipo de Cuenta',
+            value: accountType,
+            set: setAccountType,
+            placeholder: 'CORRIENTE / AHORRO / PAGO MÓVIL',
+            mono: false,
           })}
-          <datalist id="wcambios-banks">
-            {bankSuggestions.map((b) => (
-              <option key={b} value={b} />
-            ))}
-          </datalist>
         </div>
       </SectionCard>
 
       <SavedAccountsCard
+        open={agendaOpen}
+        onClose={() => setAgendaOpen(false)}
         accounts={accounts}
         loading={loading}
         copyingSeq={copyingSeq}

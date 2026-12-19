@@ -90,6 +90,7 @@ export interface DailyRateSummary {
   destCode: CountryCode;
   rate: number;
   parallelDollar: number;
+  euroDollar?: number;
   officialDollar: number;
   minAmountLabel: string;
   rateUnitLabel: string;
@@ -103,6 +104,7 @@ export function buildDailyRateWhatsAppMessage(info: DailyRateSummary, now = new 
 
   if (info.destCode === 'VE') {
     if (info.parallelDollar) ratesSection += `     💵 *Dólar Paralelo:* *${formatNumberEsCL(info.parallelDollar)}* ${dest.currencyLabel}.\n`;
+    if (info.euroDollar) ratesSection += `     💶 *Dólar Euro:* *${formatNumberEsCL(info.euroDollar)}* ${dest.currencyLabel}.\n`;
     if (info.officialDollar) ratesSection += `     🏛️ *Dólar BCV:* *${formatNumberEsCL(info.officialDollar)}* ${dest.currencyLabel}.\n`;
   } else if (info.destCode === 'AR') {
     if (info.parallelDollar) ratesSection += `     💵 *Dólar Blue:* *${formatNumberEsCL(info.parallelDollar)}* ${dest.currencyLabel}.\n`;

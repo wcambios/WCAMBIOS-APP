@@ -19,7 +19,7 @@ export function Button({ variant = 'primary', className = '', children, ...rest 
   return (
     <button
       {...rest}
-      className={`inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[13px] font-semibold transition-all duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:gap-2 sm:px-3.5 sm:text-sm ${VARIANT_CLASSES[variant]} ${className}`}
+      className={`inline-flex min-h-[36px] cursor-pointer items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-[13px] font-semibold transition-all duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:gap-2 sm:px-3.5 sm:text-sm ${VARIANT_CLASSES[variant]} ${className}`}
     >
       {children}
     </button>

@@ -1,5 +1,5 @@
 import { formatDateTimeCL } from '@wcambios/domain';
-import { Button, ErrorDetailModal, LoadingOverlay, useToast } from '@wcambios/ui';
+import { Button, ErrorDetailModal, IconButton, LoadingOverlay, useBrandLogoUrl, useToast } from '@wcambios/ui';
 import { LockKeyhole, RefreshCw, Sparkles, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -17,6 +17,7 @@ interface LogoSyncModalProps {
 export function LogoSyncModal({ open, onClose, onBusyChange }: LogoSyncModalProps) {
   const { lastPublishedAt, lastP2PSyncAt, refreshState } = useAdminData();
   const { showToast } = useToast();
+  const { src: logoSrc, handleError: handleLogoError } = useBrandLogoUrl();
   const [busy, setBusy] = useState(false);
   const [syncingBinance, setSyncingBinance] = useState(false);
   const [pinOpen, setPinOpen] = useState(false);
@@ -87,17 +88,17 @@ export function LogoSyncModal({ open, onClose, onBusyChange }: LogoSyncModalProp
           >
             <div className="flex items-center justify-between border-b border-subtle px-4 py-3">
               <div className="flex items-center gap-2.5">
-                <img src="/logo.webp" alt="WCAMBIOS" className="h-8 w-8 shrink-0 object-contain" />
-                <span className="text-sm font-extrabold tracking-tight text-primary">WCAMBIOS Admin</span>
+                <img
+                  src={logoSrc}
+                  alt="WCAMBIOS ADMIN"
+                  onError={handleLogoError}
+                  className="h-8 w-8 shrink-0 rounded object-contain"
+                />
+                <span className="text-sm font-extrabold tracking-tight text-primary">WCAMBIOS ADMIN</span>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Cerrar menú"
-                className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl text-muted hover:bg-card-elevated hover:text-primary"
-              >
+              <IconButton variant="ghost" size="md" onClick={onClose} aria-label="Cerrar menú">
                 <X className="h-5 w-5" />
-              </button>
+              </IconButton>
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto p-4">
@@ -127,7 +128,7 @@ export function LogoSyncModal({ open, onClose, onBusyChange }: LogoSyncModalProp
                 </Button>
               </div>
 
-              <div className="rounded-xl border border-subtle bg-input p-3 text-xs">
+              <div className="rounded-md border border-subtle bg-input p-3 text-xs">
                 <div className="text-[11px] text-muted">Último Sync Binance P2P:</div>
                 <div className="mt-0.5 font-bold tabular-nums text-primary">{lastP2PSyncAt || 'Sin registro'}</div>
               </div>

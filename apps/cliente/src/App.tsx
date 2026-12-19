@@ -13,18 +13,36 @@ import {
   Button,
   CountryFlag,
   CurrencyInput,
+  DailyRatesBoard,
+  DynamicAdsGallery,
   ExchangeRateSelector,
+  LaunchSplash,
+  OperationTypeSelector,
   QuoteResultCard,
   SearchableSelect,
   Spinner,
+  SwapButton,
   ThemeProvider,
   ToastProvider,
   copyToClipboard,
+  setCachedBrandLogoVersion,
+  setCachedBrandSplashConfig,
   useToast,
 } from '@wcambios/ui';
-import { ArrowLeftRight, RefreshCw, ShieldCheck } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { fetchPublicMeta, requestPublicQuote, type PublicMetaResponse } from './services/publicApi.ts';
+import { Calculator, Image as ImageIcon, ListChecks, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  API_BASE,
+  fetchPublicAds,
+  fetchPublicDailyRates,
+  fetchPublicMeta,
+  requestPublicQuote,
+  type PublicAdsResponse,
+  type PublicDailyRatesResponse,
+  type PublicMetaResponse,
+} from './services/publicApi.ts';
+
+type ClientTab = 'ads' | 'calculator' | 'rates';
 
 const MEMORY_KEY = 'wcambios_client_quote_state';
 const MEMORY_TTL_MS = 30 * 60 * 1000;
@@ -55,9 +73,14 @@ function ClienteCalculatorView() {
   const { showToast } = useToast();
   const initial = useMemo(() => loadSavedState(), []);
 
+  const [tab, setTab] = useState<ClientTab>('calculator');
   const [meta, setMeta] = useState<PublicMetaResponse | null>(null);
   const [metaLoading, setMetaLoading] = useState(true);
   const [metaError, setMetaError] = useState<string | null>(null);
+  const [adsData, setAdsData] = useState<PublicAdsResponse | null>(null);
+  const [adsLoading, setAdsLoading] = useState(false);
+  const [dailyRatesData, setDailyRatesData] = useState<PublicDailyRatesResponse | null>(null);
+  const [dailyRatesLoading, setDailyRatesLoading] = useState(false);
 
   const [originCode, setOriginCode] = useState<CountryCode>(initial.originCode || 'CL');
   const [destCode, setDestCode] = useState<CountryCode>(initial.destCode || 'VE');
@@ -71,12 +94,39 @@ function ClienteCalculatorView() {
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
 
+  const loadAds = useCallback(async () => {
+    setAdsLoading(true);
+    try {
+      const data = await fetchPublicAds();
+      setAdsData(data);
+    } catch {
+      // mantener datos previos si falla recarga en segundo plano
+    } finally {
+      setAdsLoading(false);
+    }
+  }, []);
+
+  const loadDailyRates = useCallback(async () => {
+    setDailyRatesLoading(true);
+    try {
+      const data = await fetchPublicDailyRates();
+      setDailyRatesData(data);
+    } catch {
+      // mantener datos previos si falla recarga en segundo plano
+    } finally {
+      setDailyRatesLoading(false);
+    }
+  }, []);
+
   const loadMeta = async (notify = false) => {
     setMetaLoading(true);
     setMetaError(null);
     try {
       const data = await fetchPublicMeta();
       setMeta(data);
+      setCachedBrandLogoVersion(API_BASE, data.brandLogoUpdatedAt || 0);
+      if (data.brandSplash) setCachedBrandSplashConfig(API_BASE, data.brandSplash);
+      void Promise.all([loadAds(), loadDailyRates()]);
       if (notify) showToast('Tasas actualizadas', 'success');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Error de conexión';
@@ -91,6 +141,13 @@ function ClienteCalculatorView() {
     void loadMeta(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const selectTab = (nextTab: ClientTab) => {
+    setTab(nextTab);
+    if (nextTab === 'ads') void loadAds();
+    if (nextTab === 'rates') void loadDailyRates();
+    window.scrollTo({ top: 0 });
+  };
 
   // Persistencia de 30 minutos en localStorage
   useEffect(() => {
@@ -193,12 +250,15 @@ function ClienteCalculatorView() {
     else showToast('No se pudo copiar al portapapeles', 'error');
   };
 
+  const adsCount = adsData?.campaigns.length ?? meta?.publicAdsCount ?? 0;
+
   return (
-    <div className="min-h-dvh bg-app pt-[50px] pb-8 text-primary">
+    <div className="min-h-dvh bg-app pt-[calc(49px+env(safe-area-inset-top))] pb-[calc(45px+env(safe-area-inset-bottom))] text-primary sm:pb-[49px]">
+      <LaunchSplash ready={!metaLoading || meta !== null || metaError !== null} />
       <AppHeader
         title="WCAMBIOS"
         onLogoClick={() => void loadMeta(true)}
-        logoSpinning={metaLoading}
+        logoSpinning={metaLoading || quoteLoading || adsLoading || dailyRatesLoading}
         logoTitle="Tocar logo para actualizar tasas"
         rightSlot={
           <Button
@@ -217,13 +277,44 @@ function ClienteCalculatorView() {
         {metaLoading && !meta ? (
           <Spinner label="Conectando con servidor seguro..." />
         ) : metaError ? (
-          <div className="space-y-3 rounded-2xl border border-rose-500/30 bg-card p-5 text-center">
+          <div className="space-y-3 rounded-lg border border-rose-500/30 bg-card p-5 text-center">
             <p className="text-sm font-medium text-rose-400">{metaError}</p>
             <Button onClick={() => void loadMeta(true)}>Reintentar</Button>
           </div>
+        ) : tab === 'ads' ? (
+          adsData ? (
+            <DynamicAdsGallery
+              mode="client"
+              campaigns={adsData.campaigns}
+              dynamicContext={adsData.dynamicContext}
+              apiBase={API_BASE}
+              containerClassName="flex h-[calc(100dvh-105px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] flex-col gap-1.5 sm:h-[calc(100dvh-124px)] sm:gap-2.5"
+            />
+          ) : (
+            <Spinner label="Cargando publicidades vigentes..." />
+          )
+        ) : tab === 'rates' ? (
+          dailyRatesData ? (
+            <DailyRatesBoard
+              routes={dailyRatesData.routes.map((r) => ({
+                id: `${r.originCode}_${r.destCode}`,
+                originCode: r.originCode,
+                destCode: r.destCode,
+                rate: r.rate,
+                decimals: r.decimals,
+                minAmountLabel: r.minAmountLabel,
+                rateUnitLabel: r.rateUnitLabel,
+              }))}
+              referenceDollars={dailyRatesData.referenceDollars}
+              lastPublishedAt={dailyRatesData.publishedAt}
+              containerClassName="flex h-[calc(100dvh-105px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] flex-col gap-1.5 sm:h-[calc(100dvh-124px)] sm:gap-2.5"
+            />
+          ) : (
+            <Spinner label="Cargando tasas del día..." />
+          )
         ) : (
           <>
-            <section className="space-y-3 rounded-2xl surface-card p-[5px] sm:space-y-4 sm:p-5">
+            <section className="space-y-3 rounded-lg surface-card p-[5px] sm:space-y-4 sm:p-5">
               {/* Origen, Swap y Destino en una sola fila también en móvil */}
               <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-1.5 sm:gap-2.5">
                 <SearchableSelect
@@ -237,16 +328,7 @@ function ClienteCalculatorView() {
                     sublabel: o.currencyLabel,
                   }))}
                 />
-                <button
-                  type="button"
-                  disabled={!canSwap}
-                  onClick={handleSwap}
-                  title="Invertir origen y destino"
-                  aria-label="Invertir países"
-                  className="mb-0.5 inline-flex min-h-[44px] min-w-[40px] cursor-pointer items-center justify-center rounded-xl border border-control bg-button-secondary text-accent shadow-btn transition hover:border-accent-subtle hover:bg-accent-soft active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 sm:min-w-[44px]"
-                >
-                  <ArrowLeftRight className="h-4 w-4" />
-                </button>
+                <SwapButton disabled={!canSwap} onClick={handleSwap} title="Invertir origen y destino" />
                 <SearchableSelect
                   label="País Destino"
                   value={destCode}
@@ -260,46 +342,12 @@ function ClienteCalculatorView() {
                 />
               </div>
 
-              {/* Operación: select en móvil, 3 botones en PC */}
-              <div className="sm:hidden">
-                <SearchableSelect
-                  label="TIPO DE OPERACIÓN"
-                  value={mode}
-                  onChange={(val) => setMode(val as OperationMode)}
-                  options={availableOps.map((op) => ({
-                    value: op.mode,
-                    label: op.label,
-                  }))}
-                />
-              </div>
-
-              <div className="hidden space-y-1.5 sm:block">
-                <label className="block text-xs font-semibold uppercase tracking-normal text-muted">
-                  TIPO DE OPERACIÓN
-                </label>
-                <div className="grid grid-cols-1 gap-1.5 rounded-xl bg-input p-1 sm:grid-cols-3">
-                  {availableOps.map((op) => {
-                    const active = op.mode === mode;
-                    return (
-                      <button
-                        key={op.mode}
-                        type="button"
-                        onClick={() => {
-                          (document.activeElement as HTMLElement | null)?.blur?.();
-                          setMode(op.mode);
-                        }}
-                        className={`min-h-[42px] rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
-                          active
-                            ? 'selected-subtle shadow-2xs'
-                            : 'border-transparent text-muted hover:text-primary'
-                        }`}
-                      >
-                        {op.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <OperationTypeSelector
+                label="TIPO DE OPERACIÓN"
+                value={mode}
+                options={availableOps}
+                onChange={setMode}
+              />
 
               <CurrencyInput
                 label={amountPrompt}
@@ -322,13 +370,12 @@ function ClienteCalculatorView() {
               )}
             </section>
 
-            {quoteLoading && <Spinner label="Calculando cotización oficial..." />}
             {quoteError && !quoteLoading && (
-              <div className="rounded-2xl border border-rose-500/30 bg-card p-4 text-center text-sm text-rose-400">
+              <div className="rounded-lg border border-rose-500/30 bg-card p-4 text-center text-sm text-rose-400">
                 {quoteError}
               </div>
             )}
-            {quote && !quoteLoading && (
+            {quote && (
               <QuoteResultCard
                 quote={quote}
                 dollarType={dollarType}
@@ -343,6 +390,50 @@ function ClienteCalculatorView() {
           </>
         )}
       </main>
+
+      <nav className="fixed right-0 bottom-0 left-0 z-40 border-t border-subtle bg-card pt-[6px] pb-[calc(2px+env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.08)] sm:py-[6px]">
+        <div className="mx-auto grid max-w-4xl grid-cols-3 items-center px-1">
+          <button
+            type="button"
+            onClick={() => selectTab('ads')}
+            className={`relative flex min-h-[36px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-[11px] leading-tight font-bold transition ${
+              tab === 'ads' ? 'text-accent' : 'text-muted hover:text-primary'
+            }`}
+          >
+            <div className="relative">
+              <ImageIcon className="h-5 w-5" />
+              {adsCount > 0 && (
+                <span className="absolute -top-1 -right-2.5 inline-flex min-w-[16px] items-center justify-center rounded-full bg-[#2548E8] px-1 text-[9px] font-extrabold text-white tabular-nums">
+                  {adsCount}
+                </span>
+              )}
+            </div>
+            <span>Publicidad</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectTab('calculator')}
+            className={`flex min-h-[36px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-[11px] leading-tight font-bold transition ${
+              tab === 'calculator' ? 'text-accent' : 'text-muted hover:text-primary'
+            }`}
+          >
+            <Calculator className="h-5 w-5" />
+            <span>Cotizar</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectTab('rates')}
+            className={`flex min-h-[36px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-[11px] leading-tight font-bold transition ${
+              tab === 'rates' ? 'text-accent' : 'text-muted hover:text-primary'
+            }`}
+          >
+            <ListChecks className="h-5 w-5" />
+            <span>Tasas</span>
+          </button>
+        </div>
+      </nav>
     </div>
   );
 }

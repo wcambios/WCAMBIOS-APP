@@ -13,7 +13,12 @@ import {
   setSystemState,
 } from '../repositories/history.repo.ts';
 import { clearAllManualRates, getAllCountries, getAllRoutes } from '../repositories/rates.repo.ts';
-import { BinanceP2PSyncIncompleteError, recalculateRoutesFromD1, syncBinanceP2P } from '../services/binance-p2p.service.ts';
+import {
+  BinanceP2PSyncIncompleteError,
+  getBinanceRelayOptions,
+  recalculateRoutesFromD1,
+  syncBinanceP2P,
+} from '../services/binance-p2p.service.ts';
 import { publishRatesToProduction } from '../services/rates-publisher.service.ts';
 import type { AppBindings } from '../types.ts';
 
@@ -56,7 +61,7 @@ binanceRoutes.post('/sync', async (c) => {
   }
 
   try {
-    const syncResult = await syncBinanceP2P(c.env.DB);
+    const syncResult = await syncBinanceP2P(c.env.DB, getBinanceRelayOptions(c.env));
     const [history, countries, routes] = await Promise.all([
       getLatestP2PHistory(c.env.DB),
       getAllCountries(c.env.DB),
@@ -126,7 +131,7 @@ binanceRoutes.post('/unstable/activate', async (c) => {
   }
 
   try {
-    await syncBinanceP2P(c.env.DB);
+    await syncBinanceP2P(c.env.DB, getBinanceRelayOptions(c.env));
   } catch (err) {
     if (err instanceof BinanceP2PSyncIncompleteError) {
       console.warn('[binance-sync] Modo inestable abortado (muestra incompleta):', JSON.stringify(err.failures));

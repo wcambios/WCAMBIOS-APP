@@ -94,24 +94,24 @@ export function ErrorDetailModal({
         {(timestamp || status !== undefined || code) && (
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
             {timestamp && (
-              <span className="rounded-md border border-subtle bg-input px-2 py-0.5 font-semibold text-muted">
+              <span className="rounded border border-subtle bg-input px-2 py-0.5 font-semibold text-muted">
                 {timestamp}
               </span>
             )}
             {status !== undefined && status > 0 && (
-              <span className="rounded-md border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 font-bold text-rose-600 dark:text-rose-400">
+              <span className="rounded border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 font-bold text-rose-600 dark:text-rose-400">
                 HTTP {status}
               </span>
             )}
             {code && (
-              <span className="rounded-md border border-subtle bg-card-elevated px-2 py-0.5 font-mono font-semibold text-primary">
+              <span className="rounded border border-subtle bg-card-elevated px-2 py-0.5 font-mono font-semibold text-primary">
                 {code}
               </span>
             )}
           </div>
         )}
 
-        <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 text-xs leading-relaxed font-medium text-primary">
+        <div className="rounded-md border border-rose-500/35 bg-rose-500/10 p-3 text-xs leading-relaxed font-medium text-primary">
           {message}
         </div>
 
@@ -124,14 +124,14 @@ export function ErrorDetailModal({
               {items.map((item, idx) => (
                 <div
                   key={`${item.label}-${idx}`}
-                  className="surface-subcard flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs"
+                  className="surface-subcard flex items-center justify-between gap-2 rounded-md px-3 py-2 text-xs"
                 >
                   <div className="min-w-0">
                     <div className="truncate font-bold text-primary">{item.label}</div>
                     <div className="break-words text-[11px] text-muted">{item.detail}</div>
                   </div>
                   {item.badge && (
-                    <span className="shrink-0 rounded-md border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 text-[11px] font-bold tabular-nums text-rose-600 dark:text-rose-400">
+                    <span className="shrink-0 rounded border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 text-[11px] font-bold tabular-nums text-rose-600 dark:text-rose-400">
                       {item.badge}
                     </span>
                   )}
@@ -145,7 +145,7 @@ export function ErrorDetailModal({
           <div className="text-[11px] font-bold uppercase tracking-wider text-muted">
             Registro técnico completo (seleccionable)
           </div>
-          <pre className="max-h-48 select-text overflow-auto whitespace-pre-wrap break-words rounded-xl border border-subtle bg-input p-3 font-mono text-[11px] leading-relaxed text-primary">
+          <pre className="max-h-48 select-text overflow-auto whitespace-pre-wrap break-words rounded-md border border-subtle bg-input p-3 font-mono text-[11px] leading-relaxed text-primary">
             {fullCopyText}
           </pre>
         </div>
