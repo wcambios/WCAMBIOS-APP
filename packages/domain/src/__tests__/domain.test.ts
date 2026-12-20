@@ -13,15 +13,22 @@ import {
   calculateRouteMetrics,
   calculateZScoreFilteredAverage,
   evaluateAccountingExpression,
+  evaluateCalculatorSyncState,
   formatAmountInputLive,
+  formatDateTimeSecondsCL,
   formatNumberEsCL,
   formatNumberInputEsCL,
   formatRawAccountText,
   formatValueForEsCLInput,
+  formatReceiveUsdEquivalenceLabel,
   getAmountInputPrompt,
+  getAvailableOperations,
   getAutocompleteSuggestions,
   getBankSelectOptions,
+  getDynamicContextTimestamp,
+  isSameChileDay,
   loadHistoryAtCursor,
+  parseChileDateTimeSeconds,
   parseEsCLAmount,
   parseEsCLNumber,
   resolveDynamicTemplate,
@@ -194,10 +201,27 @@ describe('@wcambios/domain parity tests', () => {
     expect(dailyVeMsg).toContain('Dólar Euro');
     expect(dailyVeMsg).toContain('Dólar BCV');
 
-    expect(getAmountInputPrompt('CL', 'VE', 'RECEIVE_USD')).toContain('Dólares que deseas recibir en Bolívares');
+    expect(getAmountInputPrompt('CL', 'VE', 'RECEIVE_USD')).toBe(
+      'Ingresa el monto en Dólares (Recibirás su equivalente en Bolívares):',
+    );
+    expect(getAmountInputPrompt('CL', 'CO', 'RECEIVE_USD')).toBe(
+      'Ingresa el monto en Dólares (Recibirás su equivalente en Pesos Colombianos):',
+    );
+    expect(getAmountInputPrompt('CL', 'US', 'RECEIVE_USD')).toBe(
+      'Ingresa el monto en Dólares que deseas recibir:',
+    );
+    expect(getAmountInputPrompt('CL', 'PA', 'RECEIVE_USD')).toBe(
+      'Ingresa el monto en Dólares que deseas recibir:',
+    );
+    expect(getAvailableOperations('CL', 'VE')[1]?.label).toBe('Recibir Dólares');
+    expect(formatReceiveUsdEquivalenceLabel('VE')).toBe(
+      'Recibir Dólares (Recibes su equivalente en Bolívares)',
+    );
 
-    // Pruebas de formato latino respetando >2 decimales y punto móvil -> coma
+    // Pruebas de formato latino respetando >2 decimales, ceros preservados al editar y punto móvil -> coma
     expect(formatNumberInputEsCL('0.', 8)).toBe('0,');
+    expect(formatNumberInputEsCL('00.000', 2)).toBe('00.000');
+    expect(formatNumberInputEsCL('300.000', 2)).toBe('300.000');
     expect(formatNumberInputEsCL('0,953814', 8)).toBe('0,953814');
     expect(formatNumberInputEsCL('1059,4321', 4)).toBe('1.059,4321');
     expect(formatValueForEsCLInput(0.953814, 8)).toBe('0,953814');
@@ -380,5 +404,63 @@ describe('@wcambios/domain parity tests', () => {
       expect(withGridAndShadow.layers[0].shadowDirection).toBe('tr');
       expect(withGridAndShadow.layers[0].shadowSize).toBe(1.5);
     }
+
+    // Formato 24h con segundos en Chile y comparación de día actual (timestamps y cadenas DD/MM/YYYY HH:mm:ss)
+    const refDate = new Date('2026-12-20T03:03:15.000Z'); // 20/12/2026 00:03:15 en America/Santiago (UTC-3)
+    expect(formatDateTimeSecondsCL(refDate.getTime())).toBe('20/12/2026 00:03:15');
+    expect(isSameChileDay('20/12/2026 00:03:15', refDate)).toBe(true);
+    expect(isSameChileDay('19/12/2026 23:59:59', refDate)).toBe(false);
+    expect(isSameChileDay(refDate.getTime(), refDate)).toBe(true);
+    expect(isSameChileDay(0, refDate)).toBe(false);
+    expect(
+      getDynamicContextTimestamp({
+        publishedAt: 1700000000000,
+        adsUpdatedAt: 1700000500000,
+      }),
+    ).toBe(1700000500000);
+
+    // Evaluación diaria de publicación completa vs individual (Opción A)
+    const syncMs = new Date('2026-12-20T03:03:15.000Z').getTime(); // 20/12/2026 00:03:15 Chile
+    expect(parseChileDateTimeSeconds('20/12/2026 00:03:15')).toBe(syncMs);
+    const yesterdayFull = new Date('2026-12-19T00:52:34.000Z').getTime(); // 18/12/2026 21:52:34 Chile
+
+    // 1) Solo 1 país enviado hoy después de Sync Binance: muestra badge verde solo en CL y botón sigue pendiente
+    const clPush = new Date('2026-12-20T05:30:00.000Z').getTime();
+    const partialEval = evaluateCalculatorSyncState({
+      routes: [
+        { origin_code: 'CL', dest_code: 'VE', published_at: clPush },
+        { origin_code: 'VE', dest_code: 'CL', published_at: yesterdayFull },
+        { origin_code: 'CO', dest_code: 'VE', published_at: yesterdayFull },
+        { origin_code: 'PE', dest_code: 'VE', published_at: yesterdayFull },
+        { origin_code: 'US', dest_code: 'VE', published_at: yesterdayFull },
+      ],
+      lastFullPublishedAt: yesterdayFull,
+      lastPublishedAt: clPush,
+      lastP2PSyncAt: '20/12/2026 00:03:15',
+      referenceNow: new Date('2026-12-20T06:00:00.000Z'),
+    });
+    expect(partialEval.calcSyncedToday).toBe(false);
+    expect(partialEval.effectiveCalcSyncAt).toBe(yesterdayFull);
+    expect(partialEval.individualCountrySyncAt).toEqual({ CL: clPush });
+
+    // 2) Los 5 países de calculadora enviados individualmente tras Sync Binance de hoy: desactiva alerta y limpia badges
+    const all5Push = new Date('2026-12-20T05:45:00.000Z').getTime();
+    const all5Eval = evaluateCalculatorSyncState({
+      routes: [
+        { origin_code: 'CL', dest_code: 'VE', published_at: clPush },
+        { origin_code: 'VE', dest_code: 'CL', published_at: all5Push },
+        { origin_code: 'CO', dest_code: 'VE', published_at: all5Push },
+        { origin_code: 'PE', dest_code: 'VE', published_at: all5Push },
+        { origin_code: 'US', dest_code: 'VE', published_at: all5Push },
+      ],
+      lastFullPublishedAt: yesterdayFull,
+      lastPublishedAt: all5Push,
+      lastP2PSyncAt: '20/12/2026 00:03:15',
+      referenceNow: new Date('2026-12-20T06:00:00.000Z'),
+    });
+    expect(all5Eval.calcSyncedToday).toBe(true);
+    expect(all5Eval.all5IndividualAfterTodaySync).toBe(true);
+    expect(all5Eval.effectiveCalcSyncAt).toBe(all5Push);
+    expect(all5Eval.individualCountrySyncAt).toEqual({});
   });
 });

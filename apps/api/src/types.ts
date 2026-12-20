@@ -12,6 +12,7 @@ export interface AppBindings {
   PIN_PERU: string;
   JWT_SECRET: string;
   BINANCE_RELAY_URL?: string;
+  BCV_RELAY_URL?: string;
   BINANCE_RELAY_SECRET?: string;
   BINANCE_RELAY_REGION?: string;
   SUPABASE_KEEPALIVE_URL?: string;
@@ -75,6 +76,7 @@ export interface ReferenceDollarRow {
 
 export interface PublicRatesSnapshot {
   publishedAt: number;
+  adsUpdatedAt?: number;
   veDollars?: {
     parallel: number;
     euro: number;

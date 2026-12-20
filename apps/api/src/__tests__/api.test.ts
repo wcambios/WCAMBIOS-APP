@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import worker from '../index.ts';
+import { publishRatesToProduction } from '../services/rates-publisher.service.ts';
 import type { AppBindings, PublicRatesSnapshot } from '../types.ts';
 
 function createMockKV(initial: Record<string, string> = {}) {
@@ -57,15 +58,135 @@ function createEnv(): AppBindings {
     },
   };
 
+  const systemState = new Map<string, string>();
+
+  const makeStmt = (sql: string, bound: unknown[] = []) => ({
+    bind: (...args: unknown[]) => makeStmt(sql, args),
+    run: async () => {
+      if (sql.includes('INTO system_state') && bound.length >= 2) {
+        systemState.set(String(bound[0]), String(bound[1]));
+      }
+      return { success: true };
+    },
+    all: async () => {
+      if (sql.includes('FROM system_state')) {
+        return {
+          results: Array.from(systemState.entries()).map(([key, value]) => ({ key, value })),
+        };
+      }
+      if (sql.includes('FROM countries')) {
+        return {
+          results: [
+            {
+              code: 'CL',
+              name: 'CHILE',
+              currency_code: 'CLP',
+              currency_label: 'Pesos Chilenos',
+              display_order: 1,
+              is_origin: 1,
+              is_destination: 1,
+              calc_regime: 'STANDARD_FIAT',
+              min_send_amount: 10000,
+              usdt_spread: 0,
+              p2p_pages: 10,
+              p2p_pay_types: '',
+              p2p_decimals: 2,
+              p2p_sigma: 1,
+              p2p_buy_prev: null,
+              p2p_buy_current: 1059,
+              p2p_sell_prev: null,
+              p2p_sell_current: 1060,
+              usdt_buy_price: 1059,
+              usdt_sell_price: 1060,
+              general_profit_pct: 0.06,
+              updated_at: 0,
+            },
+            {
+              code: 'VE',
+              name: 'VENEZUELA',
+              currency_code: 'VES',
+              currency_label: 'Bolívares',
+              display_order: 2,
+              is_origin: 1,
+              is_destination: 1,
+              calc_regime: 'VE_DUAL',
+              min_send_amount: 10,
+              usdt_spread: 0,
+              p2p_pages: 10,
+              p2p_pay_types: '',
+              p2p_decimals: 2,
+              p2p_sigma: 1,
+              p2p_buy_prev: null,
+              p2p_buy_current: 1070,
+              p2p_sell_prev: null,
+              p2p_sell_current: 1075,
+              usdt_buy_price: 1070,
+              usdt_sell_price: 1075,
+              general_profit_pct: 0.06,
+              updated_at: 0,
+            },
+          ],
+        };
+      }
+      if (sql.includes('FROM exchange_routes')) {
+        return {
+          results: [
+            {
+              id: 'CL_VE',
+              origin_code: 'CL',
+              dest_code: 'VE',
+              decimals: 3,
+              published_rate: 0.948,
+              draft_rate: 0.948,
+              is_published: 1,
+              min_amount_label: '10.000 CLP',
+              rate_unit_label: 'Bolívares x Peso Chileno',
+            },
+            {
+              id: 'CL_US',
+              origin_code: 'CL',
+              dest_code: 'US',
+              decimals: 0,
+              published_rate: 1129,
+              draft_rate: 1129,
+              is_published: 1,
+              min_amount_label: '30.000 CLP',
+              rate_unit_label: 'Pesos Chilenos x Dólar',
+            },
+          ],
+        };
+      }
+      if (sql.includes('FROM reference_dollars')) {
+        return {
+          results: [
+            {
+              country_code: 'VE',
+              parallel_rate: 1077.79,
+              official_rate: 936.35,
+              euro_rate: 1017.33,
+              parallel_source: 'Paralelo (Binance)',
+              official_source: 'BCV (Web)',
+              euro_source: 'Euro BCV (Web)',
+              manual_override: 0,
+              updated_at: 0,
+            },
+          ],
+        };
+      }
+      return { results: [] };
+    },
+    first: async () => null,
+  });
+
   return {
     DB: {
-      prepare: () => ({
-        bind: () => ({
-          run: async () => ({ success: true }),
-          all: async () => ({ results: [] }),
-          first: async () => null,
-        }),
-      }),
+      prepare: (sql: string) => makeStmt(sql),
+      batch: async (stmts: Array<{ run?: () => Promise<unknown> }>) => {
+        for (const s of stmts) {
+          if (s.run) await s.run();
+        }
+        return [];
+      },
     } as unknown as D1Database,
     KV: createMockKV({ PUBLIC_RATES_SNAPSHOT: JSON.stringify(snapshot) }),
     MASTER_ADMIN_KEY: 'test-master-key',
@@ -485,5 +606,100 @@ describe('WCAMBIOS API Worker', () => {
       {} as ExecutionContext,
     );
     expect(dupRenderAfterDelete.status).toBe(200);
+
+    // Editar dólares de referencia actualiza adsContextUpdatedAt sin marcar lastFlyersAt; subir render sí actualiza lastFlyersAt
+    const updateDollarRes = await worker.fetch(
+      new Request('http://localhost/api/admin/settings/dollars', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          countryCode: 'VE',
+          parallelRate: 1110,
+          officialRate: 947.4,
+          euroRate: 1011.44,
+          manualOverride: true,
+        }),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(updateDollarRes.status).toBe(200);
+
+    const calcAfterDollarRes = await worker.fetch(
+      new Request('http://localhost/api/admin/calculator-state', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    const calcAfterDollar = (await calcAfterDollarRes.json()) as {
+      lastPublishedAt: number;
+      lastFullPublishedAt: number;
+      lastFlyersAt: number;
+      adsContextUpdatedAt: number;
+    };
+    expect(calcAfterDollar.adsContextUpdatedAt).toBeGreaterThan(0);
+
+    // Publicar país individual actualiza lastPublishedAt pero conserva lastFullPublishedAt anterior
+    await env.DB.prepare('INSERT OR REPLACE INTO system_state (key, value, updated_at) VALUES (?, ?, ?)')
+      .bind('last_published_at', '1700000000000', 1700000000000)
+      .run();
+    await publishRatesToProduction(env, { originCode: 'CL', refreshFeeds: false });
+    const calcAfterSingleRes = await worker.fetch(
+      new Request('http://localhost/api/admin/calculator-state', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    const calcAfterSingle = (await calcAfterSingleRes.json()) as {
+      lastPublishedAt: number;
+      lastFullPublishedAt: number;
+    };
+    expect(calcAfterSingle.lastPublishedAt).toBeGreaterThan(1700000000000);
+    expect(calcAfterSingle.lastFullPublishedAt).toBe(1700000000000);
+
+    // Publicar matriz completa actualiza ambos
+    await publishRatesToProduction(env, { refreshFeeds: false });
+    const calcAfterFullRes = await worker.fetch(
+      new Request('http://localhost/api/admin/calculator-state', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    const calcAfterFull = (await calcAfterFullRes.json()) as {
+      lastPublishedAt: number;
+      lastFullPublishedAt: number;
+    };
+    expect(calcAfterFull.lastFullPublishedAt).toBe(calcAfterFull.lastPublishedAt);
+    expect(calcAfterFull.lastFullPublishedAt).toBeGreaterThan(1700000000000);
+
+    const renderUploadAfterDollar = await worker.fetch(
+      new Request(`http://localhost/api/admin/ads/${encodeURIComponent(dupBody.duplicatedId)}/render`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'image/png',
+          Authorization: `Bearer ${token}`,
+          'X-WCAMBIOS-PIN': '111111',
+        },
+        body: new Uint8Array(512),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(renderUploadAfterDollar.status).toBe(200);
+    const renderBody = (await renderUploadAfterDollar.json()) as { ok: boolean; lastFlyersAt?: number };
+    expect(renderBody.lastFlyersAt).toBeGreaterThan(0);
+
+    const publicAdsAfterRender = await worker.fetch(
+      new Request('http://localhost/api/public/ads'),
+      env,
+      {} as ExecutionContext,
+    );
+    const publicAdsJson = (await publicAdsAfterRender.json()) as {
+      dynamicContext: { adsUpdatedAt?: number };
+    };
+    expect(publicAdsJson.dynamicContext.adsUpdatedAt).toBeGreaterThanOrEqual(renderBody.lastFlyersAt || 0);
   });
 });

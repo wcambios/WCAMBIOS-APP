@@ -35,7 +35,7 @@ interface CountryMatrixModalProps {
   onClose: () => void;
   countries: CountryRow[];
   routes: ExchangeRouteRow[];
-  onUpdated: (routes: ExchangeRouteRow[], generalProfitPct: number | null) => void;
+  onUpdated: (routes: ExchangeRouteRow[], generalProfitPct: number | null, published?: boolean) => void;
 }
 
 interface EditableRoute {
@@ -108,7 +108,7 @@ export function CountryMatrixModal({
     setSaving(true);
     try {
       const res = await adminApi.updateMatrix(originCode, buildPayload(publishToCalculator, pin));
-      onUpdated(res.routes, generalProfitDecimal);
+      onUpdated(res.routes, generalProfitDecimal, publishToCalculator);
       showToast(
         publishToCalculator
           ? `Tasas de ${originCountry.name} publicadas en calculadora`

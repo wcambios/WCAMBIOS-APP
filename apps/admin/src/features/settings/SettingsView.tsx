@@ -42,8 +42,20 @@ export function SettingsView({ section }: { section: SettingsSection }) {
       badge: w.status ? `HTTP ${w.status}` : 'FALLBACK',
       detail: `${w.detail} → Se aplicó: ${w.fallbackApplied}`,
     }));
+    const hasBinanceWarn = warnings.some((w) => w.source.includes('Binance'));
+    const hasBcvWarn = warnings.some((w) => w.source.includes('BCV'));
+    const title =
+      hasBinanceWarn && hasBcvWarn
+        ? 'Advertencia al Actualizar Dólares VE'
+        : hasBcvWarn
+          ? 'Advertencia en BCV Web (Dólar / Euro)'
+          : 'Advertencia en Binance P2P (Dólar Paralelo)';
     const message =
-      'No se pudo obtener el Dólar Paralelo desde Binance P2P; se aplicó respaldo automático para no detener la operación.';
+      hasBinanceWarn && hasBcvWarn
+        ? 'Fallaron fuentes primarias (Binance P2P y BCV Web); se aplicaron respaldos automáticos para no detener la operación.'
+        : hasBcvWarn
+          ? 'No se pudo obtener el Dólar/Euro desde bcv.org.ve; se aplicó respaldo automático desde APIs JSON.'
+          : 'No se pudo obtener el Dólar Paralelo desde Binance P2P; se aplicó respaldo automático para no detener la operación.';
     const rawText = [
       '[Advertencia al Actualizar Dólares de Referencia]',
       `Fecha/Hora (Chile): ${timestamp}`,
@@ -53,7 +65,7 @@ export function SettingsView({ section }: { section: SettingsSection }) {
       ...items.map((i) => `- ${i.label} [${i.badge}]: ${i.detail}`),
     ].join('\n');
     setDollarSyncError({
-      title: 'Advertencia en Binance P2P (Dólar Paralelo)',
+      title,
       message,
       status: warnings[0]?.status,
       timestamp,
@@ -70,7 +82,7 @@ export function SettingsView({ section }: { section: SettingsSection }) {
       setData((prev) => (prev ? { ...prev, referenceDollars: res.referenceDollars } : prev));
       await refreshState();
       if (showRefreshWarnings(res.warnings)) {
-        showToast('Binance falló; se aplicó respaldo Paralelo (Monitor)', 'error');
+        showToast('Una o más fuentes primarias fallaron; se aplicó respaldo automático', 'error');
       } else {
         showToast('Dólares de referencia actualizados desde APIs', 'success');
       }
@@ -132,6 +144,7 @@ export function SettingsView({ section }: { section: SettingsSection }) {
     try {
       const res = await adminApi.updateRecharges(data.mobileRecharges);
       setData((prev) => (prev ? { ...prev, mobileRecharges: res.mobileRecharges } : prev));
+      await refreshState(true);
       showToast('Planes de recarga móvil guardados', 'success');
     } catch {
       showToast('Error guardando recargas', 'error');
@@ -146,6 +159,7 @@ export function SettingsView({ section }: { section: SettingsSection }) {
     if (!n) return;
     try {
       await adminApi.updateFlyerNotes(originCode, n.noteBox1, n.noteBox2);
+      await refreshState(true);
       showToast(`Notas de flyer ${COUNTRIES[originCode]?.name || originCode} actualizadas`, 'success');
     } catch {
       showToast('Error guardando notas', 'error');

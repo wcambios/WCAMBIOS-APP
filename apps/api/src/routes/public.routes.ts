@@ -120,6 +120,7 @@ publicRoutes.get('/ads', async (c) => {
     campaigns: publicCampaigns,
     dynamicContext: {
       publishedAt: snapshot.publishedAt,
+      adsUpdatedAt: snapshot.adsUpdatedAt ?? snapshot.publishedAt,
       routes: publicRoutesList,
       referenceDollars: snapshot.referenceDollars || [],
       flyerNotes: snapshot.flyerNotes || {},

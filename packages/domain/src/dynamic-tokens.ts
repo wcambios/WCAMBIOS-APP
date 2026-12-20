@@ -29,10 +29,16 @@ export interface DynamicRechargeEntry {
 
 export interface DynamicAdsContext {
   publishedAt?: number;
+  adsUpdatedAt?: number;
   routes: DynamicRouteEntry[];
   referenceDollars: DynamicDollarEntry[];
   flyerNotes?: Partial<Record<CountryCode, { noteBox1: string; noteBox2: string }>>;
   mobileRecharges?: DynamicRechargeEntry[];
+}
+
+export function getDynamicContextTimestamp(ctx: Pick<DynamicAdsContext, 'publishedAt' | 'adsUpdatedAt'>): number {
+  const effective = Math.max(ctx.adsUpdatedAt || 0, ctx.publishedAt || 0);
+  return effective > 0 ? effective : Date.now();
 }
 
 export interface DynamicTokenOption {
@@ -65,7 +71,7 @@ function formatChileTime(timestamp: number): string {
 }
 
 export function resolveDynamicTokenValue(tokenKey: string, ctx: DynamicAdsContext): string {
-  const nowMs = ctx.publishedAt && ctx.publishedAt > 0 ? ctx.publishedAt : Date.now();
+  const nowMs = getDynamicContextTimestamp(ctx);
 
   if (tokenKey.startsWith('RATE:')) {
     const [originCode, destCode] = tokenKey.slice(5).split('_') as [CountryCode, CountryCode];

@@ -1,8 +1,22 @@
-import { spawn } from 'node:child_process';
+import { execSync, spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
+
+function releaseStaleWcambiostPorts() {
+  if (process.platform !== 'win32') return;
+  try {
+    execSync(
+      'powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8787,9229,5174,5175 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { & taskkill /PID $_ /T /F 2>$null | Out-Null }; Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ($_.Name -eq \'workerd.exe\' -or $_.CommandLine -like \'*wrangler*8787*\') -and $_.CommandLine -like \'*wcambios-app*\' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"',
+      { stdio: 'ignore' },
+    );
+  } catch {
+    // Ignorar si no había procesos previos ocupando esos puertos
+  }
+}
+
+releaseStaleWcambiostPorts();
 
 function getLanIPv4() {
   const ifaces = os.networkInterfaces();

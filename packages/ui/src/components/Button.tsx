@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'whatsapp';
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'success' | 'whatsapp';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;
@@ -12,6 +12,7 @@ const VARIANT_CLASSES: Record<Variant, string> = {
   secondary: 'bg-button-secondary border border-control text-primary shadow-btn hover:border-accent-subtle hover:bg-accent-soft hover:text-accent hover:shadow-sm',
   ghost: 'bg-transparent text-muted hover:bg-accent-soft hover:text-accent',
   danger: 'bg-rose-600 hover:bg-rose-700 dark:hover:bg-rose-500 text-white shadow-sm hover:shadow-md shadow-rose-600/25',
+  success: 'bg-emerald-600 hover:bg-emerald-700 dark:hover:bg-emerald-500 text-white shadow-sm hover:shadow-md shadow-emerald-600/25',
   whatsapp: 'bg-[#25D366] hover:bg-[#1DAA55] text-[#052e16] font-bold shadow-sm hover:shadow-md',
 };
 

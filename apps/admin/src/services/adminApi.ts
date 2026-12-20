@@ -130,8 +130,10 @@ export const adminApi = {
       routes: ExchangeRouteRow[];
       referenceDollars: ReferenceDollarRow[];
       lastPublishedAt: number;
+      lastFullPublishedAt?: number;
       lastP2PSyncAt: string;
       lastFlyersAt: number;
+      adsContextUpdatedAt?: number;
       brandLogoUpdatedAt?: number;
       brandSplash?: BrandSplashConfig;
       adCampaigns?: AdCampaign[];
@@ -380,7 +382,7 @@ export const adminApi = {
     id: string,
     blob: Blob,
     pin: string,
-  ): Promise<{ ok: boolean; campaigns: AdCampaign[] }> => {
+  ): Promise<{ ok: boolean; campaigns: AdCampaign[]; lastFlyersAt?: number }> => {
     const token = getStoredToken();
     const res = await fetch(`${API_BASE}/api/admin/ads/${encodeURIComponent(id)}/render`, {
       method: 'PUT',

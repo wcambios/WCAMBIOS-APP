@@ -9,8 +9,10 @@ interface AdminDataContextValue {
   routes: ExchangeRouteRow[];
   referenceDollars: ReferenceDollarRow[];
   lastPublishedAt: number;
+  lastFullPublishedAt: number;
   lastP2PSyncAt: string;
   lastFlyersAt: number;
+  adsContextUpdatedAt: number;
   brandLogoUpdatedAt: number;
   brandSplash: BrandSplashConfig;
   adCampaigns: AdCampaign[];
@@ -21,6 +23,8 @@ interface AdminDataContextValue {
   setRoutes: (routes: ExchangeRouteRow[]) => void;
   setCountries: (countries: CountryRow[]) => void;
   setReferenceDollars: (dollars: ReferenceDollarRow[]) => void;
+  setLastFlyersAt: (ts: number) => void;
+  setAdsContextUpdatedAt: (ts: number) => void;
   setBrandLogoUpdatedAt: (ts: number) => void;
   setBrandSplash: (cfg: BrandSplashConfig) => void;
   setAdCampaigns: (campaigns: AdCampaign[]) => void;
@@ -33,8 +37,10 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
   const [routes, setRoutes] = useState<ExchangeRouteRow[]>([]);
   const [referenceDollars, setReferenceDollars] = useState<ReferenceDollarRow[]>([]);
   const [lastPublishedAt, setLastPublishedAt] = useState(0);
+  const [lastFullPublishedAt, setLastFullPublishedAt] = useState(0);
   const [lastP2PSyncAt, setLastP2PSyncAt] = useState('');
   const [lastFlyersAt, setLastFlyersAt] = useState(0);
+  const [adsContextUpdatedAt, setAdsContextUpdatedAt] = useState(0);
   const [brandLogoUpdatedAt, setBrandLogoUpdatedAtState] = useState(0);
   const [brandSplash, setBrandSplashState] = useState<BrandSplashConfig>(DEFAULT_BRAND_SPLASH_CONFIG);
   const [adCampaigns, setAdCampaigns] = useState<AdCampaign[]>([]);
@@ -68,8 +74,12 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
         setRoutes(data.routes);
         setReferenceDollars(data.referenceDollars);
         setLastPublishedAt(data.lastPublishedAt);
+        setLastFullPublishedAt(data.lastFullPublishedAt ?? data.lastPublishedAt ?? 0);
         setLastP2PSyncAt(data.lastP2PSyncAt || '');
         setLastFlyersAt(data.lastFlyersAt || 0);
+        setAdsContextUpdatedAt(
+          data.adsContextUpdatedAt || Math.max(data.lastPublishedAt || 0, data.lastFlyersAt || 0),
+        );
         setBrandLogoUpdatedAt(data.brandLogoUpdatedAt || 0);
         if (data.brandSplash) setBrandSplash(data.brandSplash);
         if (Array.isArray(data.adCampaigns)) setAdCampaigns(data.adCampaigns);
@@ -93,8 +103,10 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
         routes,
         referenceDollars,
         lastPublishedAt,
+        lastFullPublishedAt,
         lastP2PSyncAt,
         lastFlyersAt,
+        adsContextUpdatedAt,
         brandLogoUpdatedAt,
         brandSplash,
         adCampaigns,
@@ -105,6 +117,8 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
         setRoutes,
         setCountries,
         setReferenceDollars,
+        setLastFlyersAt,
+        setAdsContextUpdatedAt,
         setBrandLogoUpdatedAt,
         setBrandSplash,
         setAdCampaigns,

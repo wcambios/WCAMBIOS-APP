@@ -1,12 +1,14 @@
 import {
   formatDateTimeCL,
+  formatDateTimeSecondsCL,
   getChileNowParts,
+  getDynamicContextTimestamp,
   type AdCampaign,
   type AdCampaignFormat,
   type DynamicAdsContext,
 } from '@wcambios/domain';
 import { Download, Image as ImageIcon, LayoutGrid, LockKeyhole, Megaphone, RefreshCw, Rows3, Share2, Sparkles, ZoomIn } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { resolveAdAssetUrl } from '../brandLogo.ts';
 import { renderCompositionToBlob } from '../utils/compositeRenderer.ts';
 import { triggerBlobDownload } from '../utils/download.ts';
@@ -37,6 +39,8 @@ interface DynamicAdsGalleryProps {
   dynamicContext: DynamicAdsContext;
   apiBase: string;
   loading?: boolean;
+  needsDailyGenerate?: boolean;
+  lastFlyersAt?: number;
   onRefresh?: () => Promise<void> | void;
   onOpenManager?: () => void;
   onRequestGenerateAndSaveAll?: () => void;
@@ -71,6 +75,8 @@ export function DynamicAdsGallery({
   dynamicContext,
   apiBase,
   loading = false,
+  needsDailyGenerate = false,
+  lastFlyersAt = 0,
   onRefresh,
   onOpenManager,
   onRequestGenerateAndSaveAll,
@@ -94,8 +100,26 @@ export function DynamicAdsGallery({
   const resolveUrl = (assetKey: string, updatedAt: number) =>
     resolveAdAssetUrl(apiBase, assetKey, updatedAt);
 
+  // Huella completa del contexto dinámico para invalidar descargas ante cambios en tasas, dólares, notas o recargas
+  const contextSignature = useMemo(
+    () =>
+      JSON.stringify({
+        publishedAt: dynamicContext.publishedAt || 0,
+        adsUpdatedAt: dynamicContext.adsUpdatedAt || 0,
+        routes: dynamicContext.routes,
+        referenceDollars: dynamicContext.referenceDollars,
+        flyerNotes: dynamicContext.flyerNotes || {},
+        mobileRecharges: dynamicContext.mobileRecharges || [],
+      }),
+    [dynamicContext],
+  );
+
+  useEffect(() => {
+    blobCacheRef.current.clear();
+  }, [contextSignature]);
+
   const getCampaignCacheKey = (camp: AdCampaign) =>
-    `${camp.id}:${camp.updatedAt}:${dynamicContext.publishedAt}:${camp.layers.length}`;
+    `${camp.id}:${camp.updatedAt}:${camp.renderUpdatedAt || 0}:${camp.layers.length}:${contextSignature}`;
 
   const renderPngBlob = async (camp: AdCampaign): Promise<Blob> => {
     const key = getCampaignCacheKey(camp);
@@ -124,7 +148,7 @@ export function DynamicAdsGallery({
     const prewarm = async () => {
       for (const camp of campaigns) {
         if (cancelled) return;
-        const key = `${camp.id}:${camp.updatedAt}:${dynamicContext.publishedAt}:${camp.layers.length}`;
+        const key = `${camp.id}:${camp.updatedAt}:${camp.renderUpdatedAt || 0}:${camp.layers.length}:${contextSignature}`;
         if (blobCacheRef.current.has(key)) continue;
         try {
           const dims = AD_FORMAT_DIMENSIONS[camp.format];
@@ -151,7 +175,7 @@ export function DynamicAdsGallery({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [mode, campaigns, dynamicContext, apiBase]);
+  }, [mode, campaigns, dynamicContext, contextSignature, apiBase]);
 
   const handleDownloadOne = async (camp: AdCampaign) => {
     const filename = `WCAMBIOS-${safeFileSlug(camp)}.png`;
@@ -313,7 +337,9 @@ export function DynamicAdsGallery({
     </div>
   );
 
-  const nowParts = getChileNowParts(new Date(dynamicContext.publishedAt || Date.now()));
+  const effectiveTimestamp = getDynamicContextTimestamp(dynamicContext);
+  const nowParts = getChileNowParts(new Date(effectiveTimestamp));
+  const flyersSyncLabel = lastFlyersAt > 0 ? formatDateTimeSecondsCL(lastFlyersAt) : 'Sin registro';
 
   return (
     <div className={containerClassName}>
@@ -327,7 +353,7 @@ export function DynamicAdsGallery({
           className="shrink-0"
           subtitle={
             <>
-              <div>{`${nowParts.title} · ${nowParts.dateLabel}`}</div>
+              <div>{`${nowParts.title} · ${nowParts.dateLabel} | Sync Flyers: ${flyersSyncLabel}`}</div>
               <div>Renderiza y guarda los PNGs con las tasas publicadas actuales en KV (requiere PIN general).</div>
             </>
           }
@@ -335,7 +361,10 @@ export function DynamicAdsGallery({
             <>
               <Button
                 variant="secondary"
-                onClick={() => void onRefresh?.()}
+                onClick={() => {
+                  blobCacheRef.current.clear();
+                  void onRefresh?.();
+                }}
                 disabled={loading || busyLabel !== null}
                 className="text-xs"
               >
@@ -355,8 +384,14 @@ export function DynamicAdsGallery({
               )}
               {onRequestGenerateAndSaveAll && (
                 <Button
+                  variant={needsDailyGenerate ? 'danger' : 'primary'}
                   onClick={onRequestGenerateAndSaveAll}
                   disabled={loading || busyLabel !== null || campaigns.length === 0}
+                  className={
+                    needsDailyGenerate
+                      ? 'btn-tone-danger btn-fx-conic btn-fx-shimmer btn-fx-combo-shimmer-breathe'
+                      : ''
+                  }
                 >
                   <Sparkles className="h-4 w-4" />
                   <LockKeyhole className="h-3.5 w-3.5 opacity-80" />

@@ -11,6 +11,7 @@ interface CommonNumericInputProps {
   allowNegative?: boolean;
   disabled?: boolean;
   compact?: boolean;
+  hideMobileControls?: boolean;
   className?: string;
   inputClassName?: string;
   placeholder?: string;
@@ -104,6 +105,7 @@ export function NumericInput(props: NumericInputProps) {
     allowNegative = min !== undefined ? min < 0 : false,
     disabled = false,
     compact = false,
+    hideMobileControls = false,
     className = '',
     inputClassName = '',
     placeholder,
@@ -312,13 +314,19 @@ export function NumericInput(props: NumericInputProps) {
           onClick={handleClear}
           aria-label={`Limpiar ${ariaLabel || 'valor'}`}
           title="Limpiar"
-          className="mr-0.5 inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted transition hover:bg-card-elevated hover:text-primary"
+          className={`mr-0.5 h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted transition hover:bg-card-elevated hover:text-primary sm:h-5 sm:w-5 ${
+            hideMobileControls ? 'hidden sm:inline-flex' : 'inline-flex'
+          }`}
         >
           <X className="h-3 w-3" />
         </button>
       ) : null}
 
-      <div className="flex h-full w-[18px] shrink-0 flex-col border-l border-subtle bg-card/70">
+      <div
+        className={`h-full w-[16px] shrink-0 flex-col border-l border-subtle bg-card/70 sm:w-[18px] ${
+          hideMobileControls ? 'hidden sm:flex' : 'flex'
+        }`}
+      >
         <button
           type="button"
           tabIndex={-1}

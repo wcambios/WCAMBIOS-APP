@@ -434,10 +434,18 @@ describe('syncBinanceP2P strict parity and anti-429', () => {
       }) as unknown as D1Database;
 
     const okOutcome = await refreshReferenceDollars(makeDollarDb(), {
+      bcvRelayUrl: 'https://example.supabase.co/functions/v1/bcv-relay',
+      relaySecret: 'test-secret',
       fetchFn: (async (input: RequestInfo | URL) => {
         const u = String(input);
         if (u.includes('p2p.binance.com')) {
           return new Response(JSON.stringify({ code: '000000', data: makeAds(5, 1085, 0) }), { status: 200 });
+        }
+        if (u.includes('/bcv-relay')) {
+          return new Response(JSON.stringify({ ok: true, usd: 947.4028, eur: 1011.4472 }), { status: 200 });
+        }
+        if (u.includes('rates.dolarvzla.com')) {
+          return new Response(JSON.stringify({ current: { usd: 947.4, eur: 1011.44 } }), { status: 200 });
         }
         if (u.includes('/dolares/oficial')) return new Response(JSON.stringify({ promedio: 936.35 }), { status: 200 });
         if (u.includes('/euros/oficial')) return new Response(JSON.stringify({ promedio: 1017.33 }), { status: 200 });
@@ -448,14 +456,26 @@ describe('syncBinanceP2P strict parity and anti-429', () => {
 
     expect(okOutcome.warnings).toEqual([]);
     expect(okOutcome.rates.VE.parallel).toBe(1085);
+    expect(okOutcome.rates.VE.official).toBe(947.4);
+    expect(okOutcome.rates.VE.euro).toBe(1011.44);
     expect(recordedUpdates.some((u) => u.args.includes('Paralelo (Binance)'))).toBe(true);
+    expect(recordedUpdates.some((u) => u.args.includes('BCV (Web)'))).toBe(true);
+    expect(recordedUpdates.some((u) => u.args.includes('Euro BCV (Web)'))).toBe(true);
 
     recordedUpdates.length = 0;
     const fallbackOutcome = await refreshReferenceDollars(makeDollarDb(), {
+      bcvRelayUrl: 'https://example.supabase.co/functions/v1/bcv-relay',
+      relaySecret: 'test-secret',
       fetchFn: (async (input: RequestInfo | URL) => {
         const u = String(input);
         if (u.includes('p2p.binance.com')) {
           return new Response('Forbidden', { status: 403 });
+        }
+        if (u.includes('/bcv-relay')) {
+          return new Response(JSON.stringify({ ok: false, error: 'HTTP 502' }), { status: 502 });
+        }
+        if (u.includes('rates.dolarvzla.com')) {
+          return new Response(JSON.stringify({ current: { date: '2026-12-21', usd: 947.4028, eur: 1011.4472 } }), { status: 200 });
         }
         if (u.includes('/dolares/oficial')) return new Response(JSON.stringify({ promedio: 936.35 }), { status: 200 });
         if (u.includes('/euros/oficial')) return new Response(JSON.stringify({ promedio: 1017.33 }), { status: 200 });
@@ -465,13 +485,67 @@ describe('syncBinanceP2P strict parity and anti-429', () => {
     });
 
     expect(fallbackOutcome.rates.VE.parallel).toBe(1072.5);
-    expect(fallbackOutcome.warnings).toHaveLength(1);
+    expect(fallbackOutcome.rates.VE.official).toBe(947.4);
+    expect(fallbackOutcome.rates.VE.euro).toBe(1011.44);
+    expect(fallbackOutcome.warnings).toHaveLength(2);
     expect(fallbackOutcome.warnings[0]).toMatchObject({
       countryCode: 'VE',
       status: 403,
       detail: 'HTTP 403',
       fallbackApplied: 'Paralelo (Monitor)',
     });
+    expect(fallbackOutcome.warnings[1]).toMatchObject({
+      countryCode: 'VE',
+      status: 502,
+      detail: 'HTTP 502',
+      fallbackApplied: 'BCV (DolarVzla) / Euro (DolarVzla)',
+    });
     expect(recordedUpdates.some((u) => u.args.includes('Paralelo (Monitor)'))).toBe(true);
+    expect(recordedUpdates.some((u) => u.args.includes('BCV (DolarVzla)'))).toBe(true);
+    expect(recordedUpdates.some((u) => u.args.includes('Euro (DolarVzla)'))).toBe(true);
+
+    recordedUpdates.length = 0;
+    const dolarApiFallback = await refreshReferenceDollars(makeDollarDb(), {
+      bcvRelayUrl: 'https://example.supabase.co/functions/v1/bcv-relay',
+      fetchFn: (async (input: RequestInfo | URL) => {
+        const u = String(input);
+        if (u.includes('p2p.binance.com')) {
+          return new Response(JSON.stringify({ code: '000000', data: makeAds(5, 1085, 0) }), { status: 200 });
+        }
+        if (u.includes('/bcv-relay')) return new Response('Gateway error', { status: 502 });
+        if (u.includes('rates.dolarvzla.com')) return new Response('Unavailable', { status: 503 });
+        if (u.includes('/dolares/oficial')) return new Response(JSON.stringify({ promedio: 940.7704 }), { status: 200 });
+        if (u.includes('/euros/oficial')) return new Response(JSON.stringify({ promedio: 1006.7842 }), { status: 200 });
+        return new Response('{}', { status: 200 });
+      }) as typeof fetch,
+    });
+    expect(dolarApiFallback.rates.VE.official).toBe(940.77);
+    expect(dolarApiFallback.rates.VE.euro).toBe(1006.78);
+    expect(recordedUpdates.some((u) => u.args.includes('BCV (DolarApi)'))).toBe(true);
+    expect(recordedUpdates.some((u) => u.args.includes('Euro (DolarApi)'))).toBe(true);
+
+    // Sin bcvRelayUrl (modo local), consulta directamente https://www.bcv.org.ve/ y extrae #dolar/#euro
+    recordedUpdates.length = 0;
+    const sampleBcvHtml = `
+      <div id="euro" class="col-sm-12"><div><div><div>EUR</div><div><strong class="strong-tb"> 1.011,44722928</strong></div></div></div></div>
+      <div id="dolar" class="col-sm-12"><div><div><div>USD</div><div><strong class="strong-tb">947,40280000</strong></div></div></div></div>
+    `;
+    const directLocalOutcome = await refreshReferenceDollars(makeDollarDb(), {
+      fetchFn: (async (input: RequestInfo | URL) => {
+        const u = String(input);
+        if (u.includes('p2p.binance.com')) {
+          return new Response(JSON.stringify({ code: '000000', data: makeAds(5, 1085, 0) }), { status: 200 });
+        }
+        if (u.includes('bcv.org.ve')) {
+          return new Response(sampleBcvHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+        }
+        return new Response('{}', { status: 200 });
+      }) as typeof fetch,
+    });
+    expect(directLocalOutcome.warnings).toEqual([]);
+    expect(directLocalOutcome.rates.VE.official).toBe(947.4);
+    expect(directLocalOutcome.rates.VE.euro).toBe(1011.44);
+    expect(recordedUpdates.some((u) => u.args.includes('BCV (Web)'))).toBe(true);
+    expect(recordedUpdates.some((u) => u.args.includes('Euro BCV (Web)'))).toBe(true);
   });
 });

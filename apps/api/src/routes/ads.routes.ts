@@ -17,6 +17,7 @@ import {
   upsertAdCampaign,
 } from '../repositories/ads-kv.repo.ts';
 import { setSystemState } from '../repositories/history.repo.ts';
+import { buildAndStorePublicSnapshot } from '../services/rates-publisher.service.ts';
 import type { AppBindings } from '../types.ts';
 
 export const adsRoutes = new Hono<{ Bindings: AppBindings }>();
@@ -100,8 +101,12 @@ adsRoutes.put('/:id/render', async (c) => {
     return c.json({ error: 'Publicidad no encontrada' }, 404);
   }
   const now = Date.now();
-  await setSystemState(c.env.DB, 'last_flyers_at', String(now), now);
-  return c.json({ ok: true, campaigns: catalog.campaigns });
+  await Promise.all([
+    setSystemState(c.env.DB, 'last_flyers_at', String(now), now),
+    setSystemState(c.env.DB, 'ads_context_updated_at', String(now), now),
+  ]);
+  await buildAndStorePublicSnapshot(c.env.DB, c.env.KV);
+  return c.json({ ok: true, campaigns: catalog.campaigns, lastFlyersAt: now });
 });
 
 adsRoutes.put('/:id/visibility', async (c) => {

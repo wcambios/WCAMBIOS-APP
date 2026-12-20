@@ -24,6 +24,7 @@ import {
   getFlyerCountryNotes,
   getMobileRecharges,
 } from '../repositories/rates.repo.ts';
+import { setSystemState } from '../repositories/history.repo.ts';
 import { getBinanceRelayOptions, recalculateRoutesFromD1 } from '../services/binance-p2p.service.ts';
 import { refreshReferenceDollars } from '../services/dollar-feeds.service.ts';
 import { buildAndStorePublicSnapshot } from '../services/rates-publisher.service.ts';
@@ -45,6 +46,8 @@ settingsRoutes.get('/', async (c) => {
 
 settingsRoutes.post('/dollars/refresh', async (c) => {
   const refreshOutcome = await refreshReferenceDollars(c.env.DB, getBinanceRelayOptions(c.env));
+  const now = Date.now();
+  await setSystemState(c.env.DB, 'ads_context_updated_at', String(now), now);
   await buildAndStorePublicSnapshot(c.env.DB, c.env.KV);
   const referenceDollars = await getAllReferenceDollars(c.env.DB);
   return c.json({ ok: true, referenceDollars, warnings: refreshOutcome.warnings });
@@ -73,6 +76,7 @@ settingsRoutes.put('/dollars', async (c) => {
     )
     .run();
 
+  await setSystemState(c.env.DB, 'ads_context_updated_at', String(now), now);
   await buildAndStorePublicSnapshot(c.env.DB, c.env.KV);
   const referenceDollars = await getAllReferenceDollars(c.env.DB);
   return c.json({ ok: true, referenceDollars });
@@ -182,6 +186,8 @@ settingsRoutes.put('/recharges', async (c) => {
     );
   }
   await c.env.DB.batch(statements);
+  const now = Date.now();
+  await setSystemState(c.env.DB, 'ads_context_updated_at', String(now), now);
   await buildAndStorePublicSnapshot(c.env.DB, c.env.KV);
   const mobileRecharges = await getMobileRecharges(c.env.DB);
   return c.json({ ok: true, mobileRecharges });
@@ -228,6 +234,8 @@ settingsRoutes.put('/flyer-notes/:originCode', async (c) => {
     .prepare('INSERT OR REPLACE INTO flyer_country_notes (origin_code, note_box_1, note_box_2) VALUES (?, ?, ?)')
     .bind(originParsed.data, parsed.data.noteBox1, parsed.data.noteBox2)
     .run();
+  const now = Date.now();
+  await setSystemState(c.env.DB, 'ads_context_updated_at', String(now), now);
   await buildAndStorePublicSnapshot(c.env.DB, c.env.KV);
   const flyerNotes = await getFlyerCountryNotes(c.env.DB);
   return c.json({ ok: true, flyerNotes });

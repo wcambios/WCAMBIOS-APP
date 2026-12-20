@@ -1,16 +1,12 @@
-import {
-  AD_FORMAT_DIMENSIONS,
-  DynamicAdsGallery,
-  renderCompositionToBlob,
-  resolveAdAssetUrl,
-  useToast,
-} from '@wcambios/ui';
+import { isSameChileDay } from '@wcambios/domain';
+import { DynamicAdsGallery, useToast } from '@wcambios/ui';
 import { Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { PinModal } from '../../components/PinModal.tsx';
 import { useAdminData } from '../../context/AdminDataContext.tsx';
 import { API_BASE, adminApi } from '../../services/adminApi.ts';
 import { useAdminDynamicContext } from '../canvas-editor/useAdminDynamicContext.ts';
+import { renderAndUploadAdminAds } from './renderAdsPipeline.ts';
 
 interface ActiveAdsPublicViewProps {
   onOpenManager: () => void;
@@ -21,7 +17,15 @@ interface ActiveAdsPublicViewProps {
  * conserva la estructura original de "Generador Nativo de Publicidad" + botón "Gestor" a la derecha de "Refrescar".
  */
 export function ActiveAdsPublicView({ onOpenManager }: ActiveAdsPublicViewProps) {
-  const { adCampaigns, setAdCampaigns, reloading, refreshState } = useAdminData();
+  const {
+    adCampaigns,
+    lastFlyersAt,
+    setAdCampaigns,
+    setLastFlyersAt,
+    setAdsContextUpdatedAt,
+    reloading,
+    refreshState,
+  } = useAdminData();
   const dynamicContext = useAdminDynamicContext();
   const { showToast } = useToast();
   const [pinOpen, setPinOpen] = useState(false);
@@ -35,32 +39,20 @@ export function ActiveAdsPublicView({ onOpenManager }: ActiveAdsPublicViewProps)
     [adCampaigns],
   );
 
+  const needsDailyGenerate = !isSameChileDay(lastFlyersAt);
+
   const handleGenerateAndSaveAll = async (pin: string) => {
     setBusy(true);
     try {
       await adminApi.verifyPin(pin);
       setPinOpen(false);
+      const result = await renderAndUploadAdminAds(pin);
+      setAdCampaigns(result.campaigns);
+      setLastFlyersAt(result.lastFlyersAt);
+      setAdsContextUpdatedAt(result.lastFlyersAt);
       await refreshState(true);
-
-      let latestCampaigns = adCampaigns;
-      for (const camp of visibleCampaigns) {
-        const dims = AD_FORMAT_DIMENSIONS[camp.format];
-        const blob = await renderCompositionToBlob({
-          width: dims.width,
-          height: dims.height,
-          bgColor: camp.bgColor,
-          layers: camp.layers,
-          resolveImageUrl: (assetKey, updatedAt) => resolveAdAssetUrl(API_BASE, assetKey, updatedAt),
-          dynamicContext,
-          mimeType: 'image/png',
-          quality: 1,
-        });
-        const res = await adminApi.uploadAdRender(camp.id, blob, pin);
-        latestCampaigns = res.campaigns;
-      }
-      setAdCampaigns(latestCampaigns);
       showToast(
-        `${visibleCampaigns.length} publicidad${visibleCampaigns.length === 1 ? '' : 'es'} PNG guardada${visibleCampaigns.length === 1 ? '' : 's'} en KV`,
+        `${result.uploadedCount} publicidad${result.uploadedCount === 1 ? '' : 'es'} PNG guardada${result.uploadedCount === 1 ? '' : 's'} en KV`,
         'success',
       );
     } catch (err) {
@@ -78,6 +70,8 @@ export function ActiveAdsPublicView({ onOpenManager }: ActiveAdsPublicViewProps)
         dynamicContext={dynamicContext}
         apiBase={API_BASE}
         loading={reloading || busy}
+        needsDailyGenerate={needsDailyGenerate}
+        lastFlyersAt={lastFlyersAt}
         onRefresh={async () => {
           await refreshState(true);
           showToast('Tasas y publicidades actualizadas', 'success');

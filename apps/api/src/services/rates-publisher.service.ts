@@ -53,8 +53,14 @@ export async function buildAndStorePublicSnapshot(db: D1Database, kv: KVNamespac
 
   const veDollar = dollarMap.get('VE');
   const publishedAt = Number(states.last_published_at) || Date.now();
+  const adsUpdatedAt = Math.max(
+    publishedAt,
+    Number(states.last_flyers_at) || 0,
+    Number(states.ads_context_updated_at) || 0,
+  );
   const snapshot: PublicRatesSnapshot = {
     publishedAt,
+    adsUpdatedAt,
     veDollars: veDollar
       ? {
           parallel: veDollar.parallel_rate,
@@ -124,6 +130,22 @@ export async function publishRatesToProduction(
       .run();
   }
 
-  await setSystemState(env.DB, 'last_published_at', String(now), now);
+  // Leer el estado previo antes de sobreescribir last_published_at para evitar condición de carrera
+  const prevStates = originFilter ? await getSystemStates(env.DB) : null;
+  const stateUpdates: Promise<void>[] = [
+    setSystemState(env.DB, 'last_published_at', String(now), now),
+    setSystemState(env.DB, 'ads_context_updated_at', String(now), now),
+  ];
+
+  if (originFilter) {
+    // Preservar la última publicación completa previa cuando un país se envía individualmente por primera vez
+    if (prevStates && !prevStates.last_full_published_at && prevStates.last_published_at) {
+      stateUpdates.push(setSystemState(env.DB, 'last_full_published_at', prevStates.last_published_at, now));
+    }
+  } else {
+    stateUpdates.push(setSystemState(env.DB, 'last_full_published_at', String(now), now));
+  }
+
+  await Promise.all(stateUpdates);
   return buildAndStorePublicSnapshot(env.DB, env.KV);
 }

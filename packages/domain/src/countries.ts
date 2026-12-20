@@ -165,9 +165,19 @@ export function getAmountInputPrompt(originCode: CountryCode, destCode: CountryC
     return `Ingresa el monto en ${origin.currencyLabel} que deseas enviar:`;
   }
   if (mode === 'RECEIVE_USD') {
-    return `Ingresa el monto en Dólares que deseas recibir en ${dest.currencyLabel}:`;
+    if (dest.calcRegime === 'USD_INVERTED') {
+      return 'Ingresa el monto en Dólares que deseas recibir:';
+    }
+    return `Ingresa el monto en Dólares (Recibirás su equivalente en ${dest.currencyLabel}):`;
   }
   return `Ingresa el monto en ${dest.currencyLabel} que deseas recibir:`;
+}
+
+// NO ELIMINAR: helper conservado para reactivar en el futuro el texto descriptivo completo en el botón de "Recibir Dólares"
+export function formatReceiveUsdEquivalenceLabel(destCode: CountryCode): string {
+  const dest = COUNTRIES[destCode];
+  if (!dest || dest.calcRegime === 'USD_INVERTED') return 'Recibir Dólares';
+  return `Recibir Dólares (Recibes su equivalente en ${dest.currencyLabel})`;
 }
 
 export const COUNTRY_NAME_TO_CODE: Record<string, CountryCode> = Object.values(COUNTRIES).reduce(
@@ -191,7 +201,8 @@ export function getAvailableOperations(originCode: CountryCode, destCode: Countr
   }
   return [
     { mode: 'SEND_ORIGIN', label: `Enviar ${origin.currencyLabel}` },
-    { mode: 'RECEIVE_USD', label: `Recibir Dólares (Recibes su equivalente en ${dest.currencyLabel})` },
+    // NO ELIMINAR la función formatReceiveUsdEquivalenceLabel; por requerimiento del usuario el botón muestra solo 'Recibir Dólares' pero su lógica extendida se reutilizará más adelante
+    { mode: 'RECEIVE_USD', label: 'Recibir Dólares' },
     { mode: 'RECEIVE_DEST', label: `Recibir ${dest.currencyLabel}` },
   ];
 }

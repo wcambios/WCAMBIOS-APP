@@ -193,37 +193,39 @@ export function UsdtPricesModal({ open, onClose, countries, onSaved }: UsdtPrice
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5 p-[5px] sm:grid-cols-4 sm:p-2">
-              <div className="order-1 block text-[11px] leading-tight text-muted">
-                <div>Envío Mín. ({r.currency_code})</div>
+            <div className="grid grid-cols-[22fr_18fr_30fr_30fr] gap-1 p-[5px] sm:grid-cols-[20fr_20fr_30fr_30fr] sm:gap-2 sm:p-2">
+              <div className="min-w-0 text-[11px] leading-tight text-muted">
+                <div className="truncate whitespace-nowrap">Envío Mín. ({r.currency_code})</div>
                 <div className="mt-0.5">
                   <NumericInput
                     mode="es-CL"
                     min={0}
                     step={1}
                     maxDecimals={2}
+                    hideMobileControls
                     ariaLabel={`Envío mínimo ${r.code}`}
                     value={r.minSendText}
                     onChange={(val) => updateField(r.code, 'minSendText', val, 2)}
                   />
                 </div>
               </div>
-              <div className="order-2 block text-[11px] leading-tight text-muted">
-                <div>Spread ({r.currency_code})</div>
+              <div className="min-w-0 text-[11px] leading-tight text-muted">
+                <div className="truncate whitespace-nowrap">Spread ({r.currency_code})</div>
                 <div className="mt-0.5">
                   <NumericInput
                     mode="es-CL"
                     min={0}
                     step={0.1}
                     maxDecimals={6}
+                    hideMobileControls
                     ariaLabel={`Spread ${r.code}`}
                     value={r.spreadText}
                     onChange={(val) => updateField(r.code, 'spreadText', val, 6)}
                   />
                 </div>
               </div>
-              <div className="order-4 block text-[11px] leading-tight text-muted sm:order-3">
-                <div>Compra USDT ({r.currency_code})</div>
+              <div className="min-w-0 text-[11px] leading-tight text-muted">
+                <div className="truncate whitespace-nowrap">Compra USDT ({r.currency_code})</div>
                 <div className="mt-0.5">
                   <NumericInput
                     mode="es-CL"
@@ -237,8 +239,8 @@ export function UsdtPricesModal({ open, onClose, countries, onSaved }: UsdtPrice
                   />
                 </div>
               </div>
-              <div className="order-3 block text-[11px] leading-tight text-muted sm:order-4">
-                <div>Venta USDT ({r.currency_code})</div>
+              <div className="min-w-0 text-[11px] leading-tight text-muted">
+                <div className="truncate whitespace-nowrap">Venta USDT ({r.currency_code})</div>
                 <div className="mt-0.5">
                   <NumericInput
                     mode="es-CL"

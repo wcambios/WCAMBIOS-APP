@@ -14,15 +14,28 @@ const APPS_SCRIPT_RELAY_RE = /^https:\/\/script\.google\.com\/macros\/s\//i;
 
 export interface BinanceRelayOptions {
   relayUrl?: string;
+  bcvRelayUrl?: string;
   relaySecret?: string;
   relayRegion?: string;
 }
 
+export function deriveBcvRelayUrl(env: Pick<AppBindings, 'BINANCE_RELAY_URL' | 'BCV_RELAY_URL'>): string | undefined {
+  const explicit = env.BCV_RELAY_URL?.trim();
+  if (explicit) return explicit;
+  const binanceUrl = env.BINANCE_RELAY_URL?.trim();
+  if (!binanceUrl) return undefined;
+  if (/\/binance-relay\/?$/i.test(binanceUrl)) {
+    return binanceUrl.replace(/\/binance-relay\/?$/i, '/bcv-relay');
+  }
+  return undefined;
+}
+
 export function getBinanceRelayOptions(
-  env: Pick<AppBindings, 'BINANCE_RELAY_URL' | 'BINANCE_RELAY_SECRET' | 'BINANCE_RELAY_REGION'>,
+  env: Pick<AppBindings, 'BINANCE_RELAY_URL' | 'BCV_RELAY_URL' | 'BINANCE_RELAY_SECRET' | 'BINANCE_RELAY_REGION'>,
 ): BinanceRelayOptions {
   return {
     relayUrl: env.BINANCE_RELAY_URL,
+    bcvRelayUrl: deriveBcvRelayUrl(env),
     relaySecret: env.BINANCE_RELAY_SECRET,
     relayRegion: env.BINANCE_RELAY_REGION,
   };

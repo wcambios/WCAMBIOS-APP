@@ -122,7 +122,7 @@ export function CurrencyInput({
               onChange(raw);
             }
           }}
-          className={`min-h-[36px] h-[36px] w-full bg-transparent text-right text-lg leading-none font-extrabold tabular-nums text-primary placeholder:text-muted/50 focus:outline-none sm:text-xl ${
+          className={`min-h-[36px] h-[36px] w-full bg-transparent text-right text-xl leading-none font-extrabold tabular-nums text-primary placeholder:text-sm placeholder:font-semibold placeholder:text-muted/50 focus:outline-none sm:text-2xl ${
             currencyCode ? 'pl-2.5 pr-1.5 sm:pl-3' : 'px-2.5 sm:px-3'
           } ${className}`}
         />

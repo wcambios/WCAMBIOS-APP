@@ -1,4 +1,12 @@
-import { COUNTRIES, UPDATER_ORIGINS, formatDateTimeCL, formatNumberEsCL, type CountryCode } from '@wcambios/domain';
+import {
+  COUNTRIES,
+  UPDATER_ORIGINS,
+  evaluateCalculatorSyncState,
+  formatDateTimeSecondsCL,
+  formatNumberEsCL,
+  isSameChileDay,
+  type CountryCode,
+} from '@wcambios/domain';
 import { Button, CountryFlag, ErrorDetailModal, LoadingOverlay, SectionCard, useToast } from '@wcambios/ui';
 import { Activity, DollarSign, Eraser, History, LockKeyhole, RefreshCw, Send, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
@@ -6,6 +14,7 @@ import { PinModal } from '../../components/PinModal.tsx';
 import { useAdminData } from '../../context/AdminDataContext.tsx';
 import { adminApi } from '../../services/adminApi.ts';
 import { buildSyncErrorState, isPinRejectedError, type SyncErrorState } from '../../utils/syncError.ts';
+import { renderAndUploadAdminAds } from '../flyers/renderAdsPipeline.ts';
 import { BinanceHistoryModal } from './BinanceHistoryModal.tsx';
 import { CountryMatrixModal } from './CountryMatrixModal.tsx';
 import { UnstableModeModal } from './UnstableModeModal.tsx';
@@ -18,11 +27,16 @@ export function UpdaterView() {
     countries,
     routes,
     lastP2PSyncAt,
+    lastPublishedAt,
+    lastFullPublishedAt,
     lastFlyersAt,
     unstable,
     refreshState,
     setCountries,
     setRoutes,
+    setAdCampaigns,
+    setLastFlyersAt,
+    setAdsContextUpdatedAt,
   } = useAdminData();
   const { showToast } = useToast();
 
@@ -34,6 +48,20 @@ export function UpdaterView() {
   const [pinBusy, setPinBusy] = useState(false);
   const [syncError, setSyncError] = useState<SyncErrorState | null>(null);
   const [historyRefreshVersion, setHistoryRefreshVersion] = useState(0);
+
+  const syncDoneToday = isSameChileDay(lastP2PSyncAt);
+  const calcSyncState = evaluateCalculatorSyncState({
+    routes,
+    lastFullPublishedAt,
+    lastPublishedAt,
+    lastP2PSyncAt,
+  });
+  const flyersGeneratedToday = isSameChileDay(lastFlyersAt);
+
+  const badgeTone = (okToday: boolean) =>
+    okToday
+      ? 'border border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+      : 'border border-rose-500/30 bg-rose-500/15 text-rose-700 dark:text-rose-300';
 
   const handlePinConfirm = async (pin: string) => {
     if (!pinAction) return;
@@ -49,8 +77,20 @@ export function UpdaterView() {
       } else if (pinAction === 'publish') {
         const res = await adminApi.publishAll(pin);
         setRoutes(res.routes);
-        await refreshState();
-        showToast('Todas las tasas enviadas a Producción y Calculadora', 'success');
+        try {
+          const adsRes = await renderAndUploadAdminAds(pin);
+          setAdCampaigns(adsRes.campaigns);
+          setLastFlyersAt(adsRes.lastFlyersAt);
+          setAdsContextUpdatedAt(adsRes.lastFlyersAt);
+          await refreshState();
+          showToast(
+            `Tasas publicadas y ${adsRes.uploadedCount} publicidad${adsRes.uploadedCount === 1 ? '' : 'es'} actualizada${adsRes.uploadedCount === 1 ? '' : 's'}`,
+            'success',
+          );
+        } catch {
+          await refreshState();
+          showToast('Tasas enviadas a Producción, pero no se pudieron renderizar las publicidades', 'error');
+        }
       } else if (pinAction === 'clearManual') {
         const res = await adminApi.clearManualRates(pin);
         setRoutes(res.routes);
@@ -76,22 +116,28 @@ export function UpdaterView() {
         title="Actualizador de Tasas"
         icon={<SlidersHorizontal className="h-4 w-4 shrink-0 text-accent" />}
         subtitle={
-          <span className="tabular-nums">
-            Último Sync Binance: <strong className="text-primary">{lastP2PSyncAt || 'Sin registro'}</strong>
-            {lastFlyersAt > 0 && (
-              <> · Flyers: <strong className="text-primary">{formatDateTimeCL(lastFlyersAt)}</strong></>
-            )}
-          </span>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold tabular-nums">
+            <span className={`rounded px-1.5 py-0.5 ${badgeTone(syncDoneToday)}`}>
+              Sync Binance: {lastP2PSyncAt ? formatDateTimeSecondsCL(lastP2PSyncAt) : 'Sin registro'}
+            </span>
+            <span className={`rounded px-1.5 py-0.5 ${badgeTone(calcSyncState.calcSyncedToday)}`}>
+              Sync calculadora:{' '}
+              {calcSyncState.effectiveCalcSyncAt > 0
+                ? formatDateTimeSecondsCL(calcSyncState.effectiveCalcSyncAt)
+                : 'Sin registro'}
+            </span>
+            <span className={`rounded px-1.5 py-0.5 ${badgeTone(flyersGeneratedToday)}`}>
+              Sync Flyers: {lastFlyersAt > 0 ? formatDateTimeSecondsCL(lastFlyersAt) : 'Sin registro'}
+            </span>
+          </div>
         }
         actions={
           <Button
-            variant="secondary"
+            variant={unstable.active ? 'success' : 'secondary'}
             onClick={() => setUnstableOpen(true)}
             title="Activa sincronización y publicación automática cada 5-30 min (con PIN)"
             className={`text-xs ${
-              unstable.active
-                ? 'border-amber-500/50 bg-amber-500/15 text-amber-600 hover:bg-amber-500/25 hover:text-amber-600 dark:text-amber-400 dark:hover:text-amber-300'
-                : 'text-muted'
+              unstable.active ? 'btn-tone-success btn-fx-conic btn-fx-shimmer btn-fx-combo-shimmer-breathe' : 'text-muted'
             }`}
           >
             <Activity className="h-4 w-4" />
@@ -101,9 +147,14 @@ export function UpdaterView() {
         }
         footer={
           <Button
+            variant={calcSyncState.calcSyncedToday ? 'primary' : 'danger'}
             onClick={() => setPinAction('publish')}
             title="Publica borradores a producción en KV para Cliente y Admin (con PIN)"
-            className="w-full"
+            className={`w-full ${
+              !calcSyncState.calcSyncedToday
+                ? 'btn-tone-danger btn-fx-conic btn-fx-shimmer btn-fx-combo-shimmer-breathe'
+                : ''
+            }`}
           >
             <Send className="h-4 w-4" />
             <span>Publicar Matriz Completa a Calculadora</span>
@@ -113,12 +164,14 @@ export function UpdaterView() {
       >
         <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-2">
           <Button
-            variant="secondary"
+            variant={syncDoneToday ? 'secondary' : 'danger'}
             onClick={() => setPinAction('sync')}
             title="Consulta Binance P2P para todos los países y recalcula borradores (con PIN)"
-            className="text-xs"
+            className={`text-xs ${
+              !syncDoneToday ? 'btn-tone-danger btn-fx-conic btn-fx-shimmer btn-fx-combo-shimmer-breathe' : ''
+            }`}
           >
-            <RefreshCw className="h-4 w-4 text-accent" />
+            <RefreshCw className={`h-4 w-4 ${syncDoneToday ? 'text-accent' : 'text-white'}`} />
             <span>Sync Binance</span>
             <LockKeyhole className="h-3 w-3 opacity-70" />
           </Button>
@@ -161,6 +214,7 @@ export function UpdaterView() {
           const pendingCount = originRoutes.filter(
             (r) => r.draft_rate !== null && r.published_rate !== null && Math.abs(r.draft_rate - r.published_rate) > 1e-8,
           ).length;
+          const countrySyncAt = calcSyncState.individualCountrySyncAt[code] || 0;
 
           return (
             <button
@@ -208,6 +262,11 @@ export function UpdaterView() {
                       {pendingCount} pendientes
                     </span>
                   )}
+                  {countrySyncAt > 0 && (
+                    <span className={`rounded px-1.5 py-0.5 font-bold tabular-nums ${badgeTone(true)}`}>
+                      Sync calc: {formatDateTimeSecondsCL(countrySyncAt)}
+                    </span>
+                  )}
                 </div>
               </div>
             </button>
@@ -220,12 +279,15 @@ export function UpdaterView() {
         onClose={() => setSelectedOrigin(null)}
         countries={countries}
         routes={routes}
-        onUpdated={(nextRoutes, genPct) => {
+        onUpdated={(nextRoutes, genPct, published) => {
           setRoutes(nextRoutes);
           if (selectedOrigin) {
             setCountries(
               countries.map((c) => (c.code === selectedOrigin ? { ...c, general_profit_pct: genPct } : c)),
             );
+          }
+          if (published) {
+            void refreshState(true);
           }
         }}
       />
@@ -297,8 +359,12 @@ export function UpdaterView() {
       />
 
       <LoadingOverlay
-        open={pinAction === 'sync' && pinBusy}
-        label="Conectando con Binance P2P y recalculando tasas..."
+        open={(pinAction === 'sync' || pinAction === 'publish') && pinBusy}
+        label={
+          pinAction === 'publish'
+            ? 'Publicando tasas y actualizando publicidades...'
+            : 'Conectando con Binance P2P y recalculando tasas...'
+        }
       />
     </div>
   );
