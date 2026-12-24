@@ -2,12 +2,11 @@ import type { AdCampaign, DynamicAdsContext } from '@wcambios/domain';
 import {
   DeleteIconButton,
   DuplicateIconButton,
-  DynamicLayerCanvasPreview,
   EditIconButton,
   MoveDownButton,
   MoveUpButton,
   SubCard,
-  resolveAdAssetUrl,
+  UnifiedAdPreview,
 } from '@wcambios/ui';
 import { Monitor, Smartphone, ZoomIn } from 'lucide-react';
 import { API_BASE } from '../../services/adminApi.ts';
@@ -106,12 +105,10 @@ export function AdCampaignCard({
           title="Ampliar vista previa"
           className="group relative w-28 shrink-0 cursor-pointer overflow-hidden rounded border border-subtle bg-input"
         >
-          <DynamicLayerCanvasPreview
-            format={campaign.format}
-            bgColor={campaign.bgColor}
-            layers={campaign.layers}
-            resolveImageUrl={(assetKey, updatedAt) => resolveAdAssetUrl(API_BASE, assetKey, updatedAt)}
+          <UnifiedAdPreview
+            campaign={campaign}
             dynamicContext={dynamicContext}
+            apiBase={API_BASE}
           />
           <span className="absolute right-1 bottom-1 z-20 inline-flex items-center gap-0.5 rounded bg-black/70 px-1.5 py-0.5 text-[9px] font-bold text-white opacity-90 transition group-hover:opacity-100">
             <ZoomIn className="h-2.5 w-2.5" /> + Ampliar

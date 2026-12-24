@@ -11,13 +11,14 @@ interface GridGuidesModalProps {
 }
 
 const PRESETS: Array<{ label: string; grid: CreativeGrid }> = [
+  { label: 'Sin Guías', grid: { vertical: 0, horizontal: 0 } },
   { label: '2×2', grid: { vertical: 2, horizontal: 2 } },
   { label: '3×3', grid: { vertical: 3, horizontal: 3 } },
   { label: '4×4', grid: { vertical: 4, horizontal: 4 } },
   { label: '5×5', grid: { vertical: 5, horizontal: 5 } },
 ];
 
-/** Modal "+ Guías": presets rápidos (2×2 a 5×5) y guías personalizadas V×H sin límite artificial. */
+/** Modal "+ Guías": preset "Sin Guías" (0×0), rápidos (2×2 a 5×5) y líneas guía exactas V×H. */
 export function GridGuidesModal({ open, value, onClose, onApply }: GridGuidesModalProps) {
   const [verticalVal, setVerticalVal] = useState(value.vertical);
   const [horizontalVal, setHorizontalVal] = useState(value.horizontal);
@@ -44,8 +45,8 @@ export function GridGuidesModal({ open, value, onClose, onApply }: GridGuidesMod
     <Modal open={open} onClose={onClose} title="Configurar Guías del Lienzo" maxWidthClass="max-w-sm">
       <div className="space-y-3">
         <div className="space-y-1.5">
-          <div className="text-[11px] font-bold tracking-wider text-muted uppercase">Grillas Rápidas</div>
-          <div className="grid grid-cols-4 gap-1.5">
+          <div className="text-[11px] font-bold tracking-wider text-muted uppercase">Guías Rápidas</div>
+          <div className="grid grid-cols-5 gap-1">
             {PRESETS.map((preset) => {
               const active =
                 value.vertical === preset.grid.vertical && value.horizontal === preset.grid.horizontal;
@@ -60,9 +61,9 @@ export function GridGuidesModal({ open, value, onClose, onApply }: GridGuidesMod
                     });
                     onClose();
                   }}
-                  className={`min-h-[38px] cursor-pointer rounded-md border text-xs font-extrabold transition ${
+                  className={`min-h-[38px] cursor-pointer rounded-md border px-1 text-center text-[11px] leading-tight font-extrabold transition ${
                     active
-                      ? 'selected-subtle shadow-btn'
+                      ? 'selected-subtle shadow-btn hover:opacity-85'
                       : 'border-control bg-button-secondary text-primary hover:border-accent-subtle hover:bg-accent-soft hover:text-accent'
                   }`}
                 >
@@ -79,12 +80,12 @@ export function GridGuidesModal({ open, value, onClose, onApply }: GridGuidesMod
             <span>Guías Personalizadas</span>
           </div>
           <p className="text-[11px] leading-tight text-muted">
-            Indica cuántas divisiones verticales y horizontales deseas (puedes usar medidas distintas o 0 para ocultar un eje).
+            Indica la cantidad exacta de líneas guía verticales y horizontales distribuidas equitativamente (0 = sin guías en ese eje).
           </p>
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-primary">Verticales (Cols)</label>
+              <label className="mb-1 block text-[11px] font-semibold text-primary">Verticales (Líneas)</label>
               <NumericInput
                 min={0}
                 max={40}
@@ -96,7 +97,7 @@ export function GridGuidesModal({ open, value, onClose, onApply }: GridGuidesMod
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-primary">Horizontales (Filas)</label>
+              <label className="mb-1 block text-[11px] font-semibold text-primary">Horizontales (Líneas)</label>
               <NumericInput
                 min={0}
                 max={40}

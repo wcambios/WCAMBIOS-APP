@@ -81,7 +81,7 @@ export function OutlinedTextBlock({
       fontWeight,
       italic,
       fontSizePx: Math.max(4, fontSizePx),
-      lineHeight: Math.max(0.6, lineHeight),
+      lineHeight: Math.max(0.5, lineHeight),
       letterSpacingPx,
       maxWidthPx: Math.max(16, maxWidthPx),
       align,
@@ -123,7 +123,7 @@ export function OutlinedTextBlock({
   if (isNormal) {
     const safeStroke = Math.max(0, strokeWidthPx);
     const safeFontPx = Math.max(4, fontSizePx);
-    const safeLineHeight = Math.max(0.6, lineHeight);
+    const safeLineHeight = Math.max(0.5, lineHeight);
     const vMargins = measureNormalTextVerticalMargins({
       text: text || ' ',
       fontFamily,

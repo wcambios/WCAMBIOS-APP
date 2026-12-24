@@ -66,7 +66,11 @@ export async function getAdCatalog(kv: KVNamespace): Promise<AdCatalog> {
   return { version: 1, campaigns: sorted };
 }
 
-async function persistAdCatalogAndPrune(kv: KVNamespace, nextCampaigns: AdCampaign[]): Promise<AdCatalog> {
+async function persistAdCatalogAndPrune(
+  kv: KVNamespace,
+  nextCampaigns: AdCampaign[],
+  extraRenderIds: string[] = [],
+): Promise<AdCatalog> {
   const normalized: AdCatalog = AdCatalogSchema.parse({
     version: 1,
     campaigns: nextCampaigns.map((c, idx) => ({ ...c, sortOrder: idx })),
@@ -89,7 +93,7 @@ async function persistAdCatalogAndPrune(kv: KVNamespace, nextCampaigns: AdCampai
     }
   }
 
-  for (const id of currentRenderIds || []) {
+  for (const id of Array.from(new Set([...(currentRenderIds || []), ...extraRenderIds]))) {
     if (validCampaignIds.has(id)) {
       nextRenderIds.push(id);
     } else {
@@ -282,6 +286,46 @@ export async function getAdAssetBinary(
     buffer,
     contentType: types?.[assetKey] || 'image/webp',
   };
+}
+
+export async function putAdCampaignRenderBinaryOnly(
+  kv: KVNamespace,
+  campaignId: string,
+  pngBuffer: ArrayBuffer,
+): Promise<{ id: string; renderUpdatedAt: number; renderSizeBytes: number } | null> {
+  const current = await getAdCatalog(kv);
+  if (!current.campaigns.some((c) => c.id === campaignId)) return null;
+  const now = Date.now();
+  await kv.put(adRenderKey(campaignId), pngBuffer);
+  return {
+    id: campaignId,
+    renderUpdatedAt: now,
+    renderSizeBytes: pngBuffer.byteLength,
+  };
+}
+
+export async function finalizeAdCampaignRenders(
+  kv: KVNamespace,
+  items: Array<{ id: string; renderUpdatedAt: number; renderSizeBytes: number }>,
+  unifiedTimestamp?: number,
+): Promise<AdCatalog> {
+  const current = await getAdCatalog(kv);
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const nextCampaigns = current.campaigns.map((c) => {
+    const match = byId.get(c.id);
+    return match
+      ? {
+          ...c,
+          renderUpdatedAt: unifiedTimestamp ?? match.renderUpdatedAt,
+          renderSizeBytes: match.renderSizeBytes,
+        }
+      : c;
+  });
+  return persistAdCatalogAndPrune(
+    kv,
+    nextCampaigns,
+    items.map((it) => it.id),
+  );
 }
 
 export async function putAdCampaignRender(

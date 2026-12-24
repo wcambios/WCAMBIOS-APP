@@ -26,7 +26,7 @@ export default defineConfig({
         name: 'WCAMBIOS — Panel Admin',
         short_name: 'WCAMBIOS Admin',
         description: 'Panel administrativo de tasas, Binance P2P, publicidad y utilidades.',
-        theme_color: '#0B0F17',
+        theme_color: '#151B26',
         background_color: '#040d3a',
         display: 'standalone',
         orientation: 'portrait',

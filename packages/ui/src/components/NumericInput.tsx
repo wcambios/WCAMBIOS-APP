@@ -7,6 +7,9 @@ interface CommonNumericInputProps {
   max?: number;
   step?: number;
   decimals?: number;
+  minDecimals?: number;
+  /** Cuando > 0, usa paso fino (10^-N) si el valor/borrador actual tiene exactamente N decimales (ej. 3 para 1.041). */
+  fineStepDecimals?: number;
   suffix?: string;
   allowNegative?: boolean;
   disabled?: boolean;
@@ -43,9 +46,21 @@ function roundToDecimals(num: number, decimals: number): number {
   return Math.round(num * factor) / factor;
 }
 
-function formatPlainDraft(val: number, decimals: number): string {
+function formatPlainDraft(val: number, decimals: number, minDecimals = 0): string {
   if (!Number.isFinite(val)) return '';
-  return String(roundToDecimals(val, decimals));
+  const rounded = roundToDecimals(val, decimals);
+  const raw = String(rounded);
+  if (minDecimals <= 0 || decimals <= 0) return raw;
+  const [, dec = ''] = raw.split('.');
+  const targetDecs = Math.max(Math.min(minDecimals, decimals), dec.length);
+  return rounded.toFixed(targetDecs);
+}
+
+function countDraftDecimals(raw: string): number {
+  const normalized = raw.replace(/,/g, '.');
+  const dotIdx = normalized.indexOf('.');
+  if (dotIdx < 0) return 0;
+  return normalized.slice(dotIdx + 1).replace(/\D/g, '').length;
 }
 
 function sanitizePlainDraft(raw: string, allowNegative: boolean, allowDecimal: boolean): string {
@@ -101,6 +116,8 @@ export function NumericInput(props: NumericInputProps) {
     max,
     step = 1,
     decimals = 0,
+    minDecimals = 0,
+    fineStepDecimals = 0,
     suffix,
     allowNegative = min !== undefined ? min < 0 : false,
     disabled = false,
@@ -119,9 +136,11 @@ export function NumericInput(props: NumericInputProps) {
   const esMaxDigits = isEsCL ? (props as Extract<NumericInputProps, { mode: 'es-CL' }>).maxDigits : undefined;
 
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const preserveFineRef = useRef(false);
+  const lastEmittedRef = useRef<number | null>(null);
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState(() =>
-    isEsCL ? String(props.value ?? '') : formatPlainDraft(props.value as number, decimals),
+    isEsCL ? String(props.value ?? '') : formatPlainDraft(props.value as number, decimals, minDecimals),
   );
 
   useEffect(() => {
@@ -129,9 +148,16 @@ export function NumericInput(props: NumericInputProps) {
     if (isEsCL) {
       setDraft(String(props.value ?? ''));
     } else {
-      setDraft(formatPlainDraft(props.value as number, decimals));
+      const numericVal = props.value as number;
+      if (lastEmittedRef.current === null || Math.abs(lastEmittedRef.current - numericVal) > 1e-9) {
+        preserveFineRef.current = fineStepDecimals > 0 && countDraftDecimals(String(roundToDecimals(numericVal, decimals))) >= fineStepDecimals;
+      }
+      lastEmittedRef.current = null;
+      const effectiveMin =
+        fineStepDecimals > 0 && preserveFineRef.current ? Math.max(minDecimals, fineStepDecimals) : minDecimals;
+      setDraft(formatPlainDraft(numericVal, decimals, effectiveMin));
     }
-  }, [props.value, isEsCL, decimals, focused]);
+  }, [props.value, isEsCL, decimals, minDecimals, fineStepDecimals, focused]);
 
   const clampAndRound = (num: number, decs: number): number => {
     let next = roundToDecimals(num, decs);
@@ -159,13 +185,18 @@ export function NumericInput(props: NumericInputProps) {
     const cleaned = sanitizePlainDraft(raw, allowNegative, decimals > 0);
     const bounded = maxLength ? cleaned.slice(0, maxLength) : cleaned;
     setDraft(bounded);
+    if (fineStepDecimals > 0) {
+      preserveFineRef.current = countDraftDecimals(bounded) >= fineStepDecimals;
+    }
     if (isIntermediatePlain(bounded)) return;
 
     const parsed = Number(bounded);
     if (!Number.isFinite(parsed)) return;
     const inRange = (min === undefined || parsed >= min) && (max === undefined || parsed <= max);
     if (inRange) {
-      numChange(roundToDecimals(parsed, decimals));
+      const rounded = roundToDecimals(parsed, decimals);
+      lastEmittedRef.current = rounded;
+      numChange(rounded);
     }
   };
 
@@ -192,27 +223,38 @@ export function NumericInput(props: NumericInputProps) {
     }
 
     const numChange = (props as Extract<NumericInputProps, { mode?: 'number' }>).onChange;
+    const effectiveMin =
+      fineStepDecimals > 0 && preserveFineRef.current ? Math.max(minDecimals, fineStepDecimals) : minDecimals;
     const trimmed = draft.trim();
     if (isIntermediatePlain(trimmed)) {
       const candidate = trimmed.endsWith('.') ? Number(trimmed.slice(0, -1)) : Number.NaN;
       if (Number.isFinite(candidate) && trimmed !== '.') {
         const clamped = clampAndRound(candidate, decimals);
+        lastEmittedRef.current = clamped;
         numChange(clamped);
-        setDraft(formatPlainDraft(clamped, decimals));
+        setDraft(formatPlainDraft(clamped, decimals, effectiveMin));
         return;
       }
-      setDraft(formatPlainDraft(props.value as number, decimals));
+      preserveFineRef.current = false;
+      setDraft(formatPlainDraft(props.value as number, decimals, minDecimals));
       return;
     }
 
     const parsed = Number(trimmed);
     if (!Number.isFinite(parsed)) {
-      setDraft(formatPlainDraft(props.value as number, decimals));
+      preserveFineRef.current = false;
+      setDraft(formatPlainDraft(props.value as number, decimals, minDecimals));
       return;
     }
     const clamped = clampAndRound(parsed, decimals);
+    if (fineStepDecimals > 0) {
+      preserveFineRef.current = countDraftDecimals(trimmed) >= fineStepDecimals;
+    }
+    const nextMin =
+      fineStepDecimals > 0 && preserveFineRef.current ? Math.max(minDecimals, fineStepDecimals) : minDecimals;
+    lastEmittedRef.current = clamped;
     numChange(clamped);
-    setDraft(formatPlainDraft(clamped, decimals));
+    setDraft(formatPlainDraft(clamped, decimals, nextMin));
   };
 
   const handleClear = () => {
@@ -223,6 +265,17 @@ export function NumericInput(props: NumericInputProps) {
       (props as Extract<NumericInputProps, { mode: 'es-CL' }>).onChange('');
     }
     inputRef.current?.focus();
+  };
+
+  const resolveStepDelta = (sign: 1 | -1): number => {
+    if (!isEsCL && fineStepDecimals > 0) {
+      const hasFineDraft = preserveFineRef.current || countDraftDecimals(draft) >= fineStepDecimals;
+      if (hasFineDraft) {
+        preserveFineRef.current = true;
+        return sign * 10 ** -fineStepDecimals;
+      }
+    }
+    return sign * step;
   };
 
   const stepBy = (delta: number) => {
@@ -241,17 +294,20 @@ export function NumericInput(props: NumericInputProps) {
     const parsedDraft = !isIntermediatePlain(draft) ? Number(draft) : Number.NaN;
     const base = focused && Number.isFinite(parsedDraft) ? parsedDraft : (props.value as number);
     const next = clampAndRound(base + delta, decimals);
-    setDraft(formatPlainDraft(next, decimals));
+    const effectiveMin =
+      fineStepDecimals > 0 && preserveFineRef.current ? Math.max(minDecimals, fineStepDecimals) : minDecimals;
+    lastEmittedRef.current = next;
+    setDraft(formatPlainDraft(next, decimals, effectiveMin));
     numChange(next);
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowUp') {
       e.preventDefault();
-      stepBy(step);
+      stepBy(resolveStepDelta(1));
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
-      stepBy(-step);
+      stepBy(resolveStepDelta(-1));
     } else if (e.key === 'Enter') {
       commitDraft();
     }
@@ -332,7 +388,7 @@ export function NumericInput(props: NumericInputProps) {
           tabIndex={-1}
           disabled={disabled}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => stepBy(step)}
+          onClick={() => stepBy(resolveStepDelta(1))}
           aria-label={`Incrementar ${ariaLabel || 'valor'}`}
           className="flex flex-1 cursor-pointer items-center justify-center border-b border-subtle/60 text-muted transition hover:bg-accent-soft hover:text-accent disabled:cursor-not-allowed"
         >
@@ -343,7 +399,7 @@ export function NumericInput(props: NumericInputProps) {
           tabIndex={-1}
           disabled={disabled}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => stepBy(-step)}
+          onClick={() => stepBy(resolveStepDelta(-1))}
           aria-label={`Disminuir ${ariaLabel || 'valor'}`}
           className="flex flex-1 cursor-pointer items-center justify-center text-muted transition hover:bg-accent-soft hover:text-accent disabled:cursor-not-allowed"
         >

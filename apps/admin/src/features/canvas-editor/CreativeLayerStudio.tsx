@@ -15,7 +15,7 @@ import {
   useToast,
   type ResizeHandleId,
 } from '@wcambios/ui';
-import { Plus } from 'lucide-react';
+import { Layers, Magnet, Palette, Plus, Type } from 'lucide-react';
 import {
   useEffect,
   useRef,
@@ -25,16 +25,21 @@ import {
   type ReactNode,
 } from 'react';
 import { optimizeContainedImage, type PreparedImageAsset } from '../settings/imagePrep.ts';
-import { MagneticCanvasEditor, type MagneticTransform } from '../settings/MagneticCanvasEditor.tsx';
+import {
+  MagneticCanvasEditor,
+  type MagneticTransform,
+  type StudioHistoryActions,
+  type StudioTabItem,
+} from '../settings/MagneticCanvasEditor.tsx';
 import { AddLayerChoiceModal } from './AddLayerChoiceModal.tsx';
 import { LayerCard } from './LayerCard.tsx';
 import { TextLayerModal } from './TextLayerModal.tsx';
 import { TextLayerStylePanel } from './TextLayerStylePanel.tsx';
 
 const FORMAT_META_STACKED: Record<AdCampaignFormat, { aspectClass: string; containerClass: string }> = {
-  '9:16': { aspectClass: 'aspect-[9/16]', containerClass: 'max-w-[236px]' },
-  '16:9': { aspectClass: 'aspect-video', containerClass: 'max-w-lg' },
-  '1:1': { aspectClass: 'aspect-square', containerClass: 'max-w-[302px]' },
+  '9:16': { aspectClass: 'aspect-[9/16]', containerClass: 'w-full md:max-w-[380px]' },
+  '16:9': { aspectClass: 'aspect-video', containerClass: 'w-full md:max-w-2xl' },
+  '1:1': { aspectClass: 'aspect-square', containerClass: 'w-full md:max-w-[440px]' },
 };
 
 const FORMAT_META_THREE_COL: Record<AdCampaignFormat, { aspectClass: string; containerClass: string }> = {
@@ -43,6 +48,8 @@ const FORMAT_META_THREE_COL: Record<AdCampaignFormat, { aspectClass: string; con
   '1:1': { aspectClass: 'aspect-square', containerClass: 'max-w-[min(560px,74dvh)]' },
 };
 
+type StudioTabKey = 'layers' | 'transform' | 'typography' | 'colors';
+
 interface CreativeLayerStudioProps {
   format: AdCampaignFormat;
   bgColor: string;
@@ -50,8 +57,11 @@ interface CreativeLayerStudioProps {
   layers: CreativeLayer[];
   dynamicContext?: DynamicAdsContext;
   layoutMode?: 'stacked' | 'three-column';
+  stackedFixedViewport?: boolean;
   leftHeaderSlot?: ReactNode;
   rightHeaderSlot?: ReactNode;
+  expandToggleSlot?: ReactNode;
+  historyActions?: StudioHistoryActions;
   resolveImageUrl: (assetKey: string, updatedAt: number, layerId?: string) => string;
   onChangeBgColor: (color: string) => void;
   onChangeGrid: (grid: CreativeGrid) => void;
@@ -70,8 +80,11 @@ export function CreativeLayerStudio({
   layers,
   dynamicContext,
   layoutMode = 'stacked',
+  stackedFixedViewport = false,
   leftHeaderSlot,
   rightHeaderSlot,
+  expandToggleSlot,
+  historyActions,
   resolveImageUrl,
   onChangeBgColor,
   onChangeGrid,
@@ -86,7 +99,13 @@ export function CreativeLayerStudio({
   const latestLayersRef = useRef(layers);
   latestLayersRef.current = layers;
 
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
+  );
   const [selectedId, setSelectedId] = useState<string | null>(layers[0]?.id || null);
+  const [activeTab, setActiveTab] = useState<StudioTabKey>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'layers' : 'transform',
+  );
   const [draggingLayerId, setDraggingLayerId] = useState<string | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [textModalState, setTextModalState] = useState<{ open: boolean; editing: CreativeTextLayer | null }>({
@@ -95,12 +114,21 @@ export function CreativeLayerStudio({
   });
 
   useEffect(() => {
+    const onResize = () => setIsDesktop(window.innerWidth >= 768);
+    window.addEventListener('resize', onResize);
     return () => {
+      window.removeEventListener('resize', onResize);
       if (holdTimerRef.current !== null) {
         window.clearTimeout(holdTimerRef.current);
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (isDesktop && activeTab === 'layers') {
+      setActiveTab('transform');
+    }
+  }, [isDesktop, activeTab]);
 
   useEffect(() => {
     if (layers.length === 0) {
@@ -461,14 +489,37 @@ export function CreativeLayerStudio({
       </div>
     ) : null;
 
-  const activeTextStyleSlot =
+  const textEmptyHint = (
+    <div className="rounded border border-dashed border-subtle bg-input/40 p-4 text-center text-xs text-muted">
+      {activeLayer
+        ? 'La capa seleccionada es una imagen. Cambia a Imán/Escala o selecciona una capa de texto.'
+        : 'Agrega o selecciona una capa de texto para ajustar estas opciones.'}
+    </div>
+  );
+
+  const typographyTabContent =
     activeLayer?.type === 'text' ? (
       <TextLayerStylePanel
         layer={activeLayer}
         canvasBgColor={bgColor}
+        section="typography"
         onChangeLayer={updateActiveTextLayer}
       />
-    ) : null;
+    ) : (
+      textEmptyHint
+    );
+
+  const colorsTabContent =
+    activeLayer?.type === 'text' ? (
+      <TextLayerStylePanel
+        layer={activeLayer}
+        canvasBgColor={bgColor}
+        section="colors"
+        onChangeLayer={updateActiveTextLayer}
+      />
+    ) : (
+      textEmptyHint
+    );
 
   const formatCfg =
     layoutMode === 'three-column' ? FORMAT_META_THREE_COL[format] : FORMAT_META_STACKED[format];
@@ -507,8 +558,12 @@ export function CreativeLayerStudio({
 
       <div
         ref={layersListRef}
-        className={`space-y-1.5 overflow-y-auto px-2 py-1 ${
-          layoutMode === 'three-column' ? 'min-h-0 flex-1' : 'max-h-[260px] md:max-h-[420px]'
+        className={`space-y-1.5 ${
+          layoutMode === 'three-column'
+            ? 'min-h-0 flex-1 overflow-y-auto px-2 py-1'
+            : !isDesktop
+              ? 'px-1 py-1'
+              : 'max-h-[420px] overflow-y-auto px-2 py-1'
         }`}
       >
         {layers.length === 0 ? (
@@ -571,6 +626,24 @@ export function CreativeLayerStudio({
     rotation: l.rotation,
   }));
 
+  const desktopTabs: StudioTabItem[] = [
+    { id: 'transform', label: 'Imán / Escala', icon: <Magnet className="h-3.5 w-3.5 shrink-0" /> },
+    { id: 'typography', label: 'Tipografía', icon: <Type className="h-3.5 w-3.5 shrink-0" />, content: typographyTabContent },
+    { id: 'colors', label: 'Colores', icon: <Palette className="h-3.5 w-3.5 shrink-0" />, content: colorsTabContent },
+  ];
+
+  const mobileTabs: StudioTabItem[] = [
+    {
+      id: 'layers',
+      label: `Capas (${layers.length})`,
+      icon: <Layers className="h-3.5 w-3.5 shrink-0" />,
+      content: <div className="space-y-2">{layersPanelContent}</div>,
+    },
+    ...desktopTabs,
+  ];
+
+  const resolvedTabs = isDesktop ? desktopTabs : mobileTabs;
+
   return (
     <>
       <input
@@ -593,10 +666,13 @@ export function CreativeLayerStudio({
           layoutMode="three-column"
           leftColumnSlot={layersPanelContent}
           rightColumnHeaderSlot={rightHeaderSlot}
+          expandToggleSlot={expandToggleSlot}
+          historyActions={historyActions}
           controlsTopSlot={quickStaticTextSlot}
-          rightFooterSlot={activeTextStyleSlot}
+          tabs={desktopTabs}
+          activeTabId={activeTab === 'layers' ? 'transform' : activeTab}
+          onChangeTab={(id) => setActiveTab(id as StudioTabKey)}
           layers={editorLayerSummaries}
-          onSelectLayer={setSelectedId}
           onUpdateLayerById={updateLayerTransformById}
           value={
             activeLayer
@@ -616,7 +692,7 @@ export function CreativeLayerStudio({
         >
           {canvasPreviewNode}
         </MagneticCanvasEditor>
-      ) : (
+      ) : isDesktop ? (
         <div className="grid grid-cols-1 gap-2.5 md:grid-cols-[minmax(280px,340px)_1fr]">
           <div className="order-2 flex flex-col gap-2 rounded-md border border-subtle bg-input/40 p-2 md:order-1">
             {layersPanelContent}
@@ -632,10 +708,13 @@ export function CreativeLayerStudio({
               onChangeGrid={onChangeGrid}
               selectedLayerId={selectedId}
               disabled={!activeLayer}
+              expandToggleSlot={expandToggleSlot}
+              historyActions={historyActions}
               controlsTopSlot={quickStaticTextSlot}
-              rightFooterSlot={activeTextStyleSlot}
+              tabs={desktopTabs}
+              activeTabId={activeTab === 'layers' ? 'transform' : activeTab}
+              onChangeTab={(id) => setActiveTab(id as StudioTabKey)}
               layers={editorLayerSummaries}
-              onSelectLayer={setSelectedId}
               onUpdateLayerById={updateLayerTransformById}
               value={
                 activeLayer
@@ -656,6 +735,45 @@ export function CreativeLayerStudio({
               {canvasPreviewNode}
             </MagneticCanvasEditor>
           </div>
+        </div>
+      ) : (
+        <div className={stackedFixedViewport ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : ''}>
+          {rightHeaderSlot && <div className="mb-2">{rightHeaderSlot}</div>}
+          <MagneticCanvasEditor
+            aspectClass={formatCfg.aspectClass}
+            formatRatio={formatRatio}
+            containerClassName={formatCfg.containerClass}
+            grid={grid}
+            onChangeGrid={onChangeGrid}
+            selectedLayerId={selectedId}
+            disabled={!activeLayer}
+            stackedFixedViewport={stackedFixedViewport}
+            expandToggleSlot={expandToggleSlot}
+            historyActions={historyActions}
+            controlsTopSlot={quickStaticTextSlot}
+            tabs={resolvedTabs}
+            activeTabId={activeTab}
+            onChangeTab={(id) => setActiveTab(id as StudioTabKey)}
+            layers={editorLayerSummaries}
+            onUpdateLayerById={updateLayerTransformById}
+            value={
+              activeLayer
+                ? {
+                    x: activeLayer.x,
+                    y: activeLayer.y,
+                    scale: activeLayer.scale,
+                    rotation: activeLayer.rotation,
+                  }
+                : { x: 50, y: 50, scale: 100, rotation: 0 }
+            }
+            defaultValue={{ x: 50, y: 50, scale: 100, rotation: 0 }}
+            minScale={1}
+            maxScale={400}
+            scaleLabel={activeLayer?.type === 'text' ? 'Escala Texto' : 'Zoom'}
+            onChange={updateActiveTransform}
+          >
+            {canvasPreviewNode}
+          </MagneticCanvasEditor>
         </div>
       )}
 

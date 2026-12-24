@@ -10,8 +10,8 @@ export interface RenderAdsPipelineResult {
 }
 
 /**
- * Pipeline compartido para renderizar y guardar en KV los PNGs activos de Admin
- * con datos frescos del servidor y la marca de fecha/hora exacta del momento de ejecución.
+ * Pipeline paralelo para renderizar y guardar en KV los PNGs activos (Admin y Cliente)
+ * en lotes binarios independientes y una única finalización atómica en catálogo/D1/snapshot.
  */
 export async function renderAndUploadAdminAds(pin: string): Promise<RenderAdsPipelineResult> {
   const [calcState, settings] = await Promise.all([
@@ -29,34 +29,46 @@ export async function renderAndUploadAdminAds(pin: string): Promise<RenderAdsPip
   });
 
   const activeCampaigns = (calcState.adCampaigns || [])
-    .filter((c) => c.showAdmin)
+    .filter((c) => c.showAdmin || c.showClient)
     .sort((a, b) => a.sortOrder - b.sortOrder);
 
-  let latestCampaigns = calcState.adCampaigns || [];
-  let uploadedCount = 0;
-  let lastFlyersAt = calcState.lastFlyersAt || 0;
-
-  for (const camp of activeCampaigns) {
-    const dims = AD_FORMAT_DIMENSIONS[camp.format];
-    const blob = await renderCompositionToBlob({
-      width: dims.width,
-      height: dims.height,
-      bgColor: camp.bgColor,
-      layers: camp.layers,
-      resolveImageUrl: (assetKey, updatedAt) => resolveAdAssetUrl(API_BASE, assetKey, updatedAt),
-      dynamicContext: freshContext,
-      mimeType: 'image/png',
-      quality: 1,
-    });
-    const res = await adminApi.uploadAdRender(camp.id, blob, pin);
-    latestCampaigns = res.campaigns;
-    if (res.lastFlyersAt) lastFlyersAt = res.lastFlyersAt;
-    uploadedCount += 1;
+  if (activeCampaigns.length === 0) {
+    return {
+      campaigns: calcState.adCampaigns || [],
+      uploadedCount: 0,
+      lastFlyersAt: calcState.lastFlyersAt || 0,
+    };
   }
 
+  const uploadedItems = await Promise.all(
+    activeCampaigns.map(async (camp) => {
+      const dims = AD_FORMAT_DIMENSIONS[camp.format];
+      const blob = await renderCompositionToBlob({
+        width: dims.width,
+        height: dims.height,
+        bgColor: camp.bgColor,
+        layers: camp.layers,
+        resolveImageUrl: (assetKey, updatedAt) => resolveAdAssetUrl(API_BASE, assetKey, updatedAt),
+        dynamicContext: freshContext,
+        mimeType: 'image/png',
+        quality: 1,
+      });
+      return adminApi.uploadAdRenderBinaryOnly(camp.id, blob, pin);
+    }),
+  );
+
+  const finalized = await adminApi.finalizeAdRenders(
+    uploadedItems.map((item) => ({
+      id: item.id,
+      renderUpdatedAt: item.renderUpdatedAt,
+      renderSizeBytes: item.renderSizeBytes,
+    })),
+    pin,
+  );
+
   return {
-    campaigns: latestCampaigns,
-    uploadedCount,
-    lastFlyersAt: lastFlyersAt || actionTs,
+    campaigns: finalized.campaigns,
+    uploadedCount: uploadedItems.length,
+    lastFlyersAt: finalized.lastFlyersAt || actionTs,
   };
 }

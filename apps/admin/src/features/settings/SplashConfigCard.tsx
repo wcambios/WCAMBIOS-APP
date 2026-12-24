@@ -278,6 +278,11 @@ export function SplashConfigCard() {
           if (!busy) setPinAction(null);
         }}
         loading={busy}
+        loadingLabel={
+          pinAction === 'reset'
+            ? 'Restaurando splash de fábrica...'
+            : 'Renderizando splash Móvil/PC y guardando en KV...'
+        }
         icon={<Smartphone className="h-4 w-4 shrink-0 text-accent" />}
         title={pinAction === 'reset' ? 'Restaurar Splash de Fábrica' : 'Guardar Splash en KV'}
         description={

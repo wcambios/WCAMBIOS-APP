@@ -323,7 +323,7 @@ export function measureNormalTextVerticalMargins(params: {
       ? mLast.actualBoundingBoxDescent
       : 0;
 
-  const lineH = Math.max(4, params.fontSizePx * Math.max(0.6, params.lineHeight));
+  const lineH = Math.max(4, params.fontSizePx * Math.max(0.5, params.lineHeight));
   const halfLeading = (lineH - (fAsc + fDesc)) / 2;
   const emptyTop = halfLeading + Math.max(0, fAsc - aAsc);
   const emptyBottom = halfLeading + Math.max(0, fDesc - aDesc);

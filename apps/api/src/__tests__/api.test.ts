@@ -701,5 +701,75 @@ describe('WCAMBIOS API Worker', () => {
       dynamicContext: { adsUpdatedAt?: number };
     };
     expect(publicAdsJson.dynamicContext.adsUpdatedAt).toBeGreaterThanOrEqual(renderBody.lastFlyersAt || 0);
+
+    // Subida binaria paralela (?skipFinalize=1) + finalización atómica en lote
+    const binOnlyRes = await worker.fetch(
+      new Request(`http://localhost/api/admin/ads/${encodeURIComponent(dupBody.duplicatedId)}/render?skipFinalize=1`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'image/png',
+          Authorization: `Bearer ${token}`,
+          'X-WCAMBIOS-PIN': '111111',
+        },
+        body: new Uint8Array(1024),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(binOnlyRes.status).toBe(200);
+    const binOnlyJson = (await binOnlyRes.json()) as {
+      ok: boolean;
+      id: string;
+      renderUpdatedAt: number;
+      renderSizeBytes: number;
+    };
+    expect(binOnlyJson.ok).toBe(true);
+    expect(binOnlyJson.id).toBe(dupBody.duplicatedId);
+    expect(binOnlyJson.renderSizeBytes).toBe(1024);
+
+    // Finalize exige PIN general válido
+    const finNoPin = await worker.fetch(
+      new Request('http://localhost/api/admin/ads/renders/finalize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ items: [{ id: binOnlyJson.id, renderUpdatedAt: binOnlyJson.renderUpdatedAt, renderSizeBytes: binOnlyJson.renderSizeBytes }] }),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(finNoPin.status).toBe(403);
+
+    const finOk = await worker.fetch(
+      new Request('http://localhost/api/admin/ads/renders/finalize', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-WCAMBIOS-PIN': '111111',
+        },
+        body: JSON.stringify({
+          items: [
+            {
+              id: binOnlyJson.id,
+              renderUpdatedAt: binOnlyJson.renderUpdatedAt,
+              renderSizeBytes: binOnlyJson.renderSizeBytes,
+            },
+          ],
+        }),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(finOk.status).toBe(200);
+    const finJson = (await finOk.json()) as {
+      ok: boolean;
+      lastFlyersAt: number;
+      campaigns: Array<{ id: string; renderUpdatedAt?: number; renderSizeBytes?: number }>;
+    };
+    expect(finJson.ok).toBe(true);
+    expect(finJson.lastFlyersAt).toBeGreaterThanOrEqual(renderBody.lastFlyersAt || 0);
+    const updatedCamp = finJson.campaigns.find((c) => c.id === dupBody.duplicatedId);
+    expect(updatedCamp?.renderUpdatedAt).toBe(finJson.lastFlyersAt);
+    expect(updatedCamp?.renderSizeBytes).toBe(1024);
   });
 });

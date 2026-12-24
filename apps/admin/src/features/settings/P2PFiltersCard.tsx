@@ -5,7 +5,7 @@ import {
   formatValueForEsCLInput,
   parseEsCLNumber,
 } from '@wcambios/domain';
-import { Button, CountryFlag, Input, NumericInput, SectionCard, useToast } from '@wcambios/ui';
+import { Button, CountryFlag, Input, LoadingOverlay, NumericInput, SectionCard, useToast } from '@wcambios/ui';
 import { Save, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { adminApi } from '../../services/adminApi.ts';
@@ -172,6 +172,7 @@ export function P2PFiltersCard({
           </div>
         ))}
       </div>
+      <LoadingOverlay open={saving} label="Guardando filtros Binance P2P..." />
     </SectionCard>
   );
 }

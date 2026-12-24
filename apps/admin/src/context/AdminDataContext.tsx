@@ -1,6 +1,7 @@
 import { DEFAULT_BRAND_SPLASH_CONFIG, type AdCampaign, type BrandSplashConfig } from '@wcambios/domain';
-import { setCachedBrandLogoVersion, setCachedBrandSplashConfig } from '@wcambios/ui';
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { setCachedBrandLogoVersion, setCachedBrandSplashConfig, useToast } from '@wcambios/ui';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { renderAndUploadAdminAds } from '../features/flyers/renderAdsPipeline.ts';
 import { API_BASE, adminApi } from '../services/adminApi.ts';
 import type { CountryRow, ExchangeRouteRow, ReferenceDollarRow, UnstableStatus } from '../types/admin.ts';
 
@@ -19,7 +20,9 @@ interface AdminDataContextValue {
   unstable: UnstableStatus;
   loading: boolean;
   reloading: boolean;
+  adsBackgroundSyncing: boolean;
   refreshState: (silentHeader?: boolean) => Promise<void>;
+  runBackgroundAdsSync: (pin: string) => void;
   setRoutes: (routes: ExchangeRouteRow[]) => void;
   setCountries: (countries: CountryRow[]) => void;
   setReferenceDollars: (dollars: ReferenceDollarRow[]) => void;
@@ -53,6 +56,9 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
   });
   const [loading, setLoading] = useState(true);
   const [reloading, setReloading] = useState(false);
+  const [adsBackgroundSyncing, setAdsBackgroundSyncing] = useState(false);
+  const adsSyncInFlightRef = useRef(false);
+  const { showToast } = useToast();
 
   const setBrandLogoUpdatedAt = useCallback((ts: number) => {
     setBrandLogoUpdatedAtState(ts);
@@ -92,6 +98,34 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
     [setBrandLogoUpdatedAt, setBrandSplash],
   );
 
+  const runBackgroundAdsSync = useCallback(
+    (pin: string) => {
+      if (adsSyncInFlightRef.current) return;
+      adsSyncInFlightRef.current = true;
+      setAdsBackgroundSyncing(true);
+      void (async () => {
+        try {
+          const adsRes = await renderAndUploadAdminAds(pin);
+          setAdCampaigns(adsRes.campaigns);
+          setLastFlyersAt(adsRes.lastFlyersAt);
+          setAdsContextUpdatedAt(adsRes.lastFlyersAt);
+          await refreshState(true);
+          showToast(
+            `${adsRes.uploadedCount} publicidad${adsRes.uploadedCount === 1 ? '' : 'es'} PNG actualizada${adsRes.uploadedCount === 1 ? '' : 's'} en segundo plano`,
+            'success',
+          );
+        } catch {
+          await refreshState(true).catch(() => {});
+          showToast('No se pudieron actualizar las publicidades en segundo plano', 'error');
+        } finally {
+          adsSyncInFlightRef.current = false;
+          setAdsBackgroundSyncing(false);
+        }
+      })();
+    },
+    [refreshState, showToast],
+  );
+
   useEffect(() => {
     void refreshState(false);
   }, [refreshState]);
@@ -113,7 +147,9 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
         unstable,
         loading,
         reloading,
+        adsBackgroundSyncing,
         refreshState,
+        runBackgroundAdsSync,
         setRoutes,
         setCountries,
         setReferenceDollars,

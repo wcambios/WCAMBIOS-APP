@@ -6,11 +6,13 @@ import { verifyGeneralPin } from '../middlewares/pin-guard.ts';
 import {
   deleteAdCampaign,
   duplicateAdCampaign,
+  finalizeAdCampaignRenders,
   getAdCatalog,
   isValidAdAssetKey,
   isValidAdId,
   putAdAssetBinary,
   putAdCampaignRender,
+  putAdCampaignRenderBinaryOnly,
   reorderAdCampaigns,
   restoreDefaultNativeCampaigns,
   updateAdVisibility,
@@ -27,6 +29,18 @@ adsRoutes.use('*', requireAdminAuth);
 const VisibilityPatchSchema = z.object({
   showAdmin: z.boolean().optional(),
   showClient: z.boolean().optional(),
+});
+
+const FinalizeRendersSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        id: z.string().min(3).max(64),
+        renderUpdatedAt: z.number().finite().positive(),
+        renderSizeBytes: z.number().int().min(256).max(8 * 1024 * 1024),
+      }),
+    )
+    .min(1),
 });
 
 const ReorderSchema = z.object({
@@ -83,6 +97,26 @@ adsRoutes.post('/restore-defaults', async (c) => {
   return c.json({ ok: true, campaigns: catalog.campaigns });
 });
 
+adsRoutes.post('/renders/finalize', async (c) => {
+  const pin = c.req.header('X-WCAMBIOS-PIN') || '';
+  if (!pin || !(await verifyGeneralPin(c.env, pin))) {
+    return c.json({ error: 'PIN general incorrecto o faltante' }, 403);
+  }
+  const body = await c.req.json().catch(() => null);
+  const parsed = FinalizeRendersSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: 'Lista de renders inválida' }, 400);
+  }
+  const now = Date.now();
+  const catalog = await finalizeAdCampaignRenders(c.env.KV, parsed.data.items, now);
+  await Promise.all([
+    setSystemState(c.env.DB, 'last_flyers_at', String(now), now),
+    setSystemState(c.env.DB, 'ads_context_updated_at', String(now), now),
+  ]);
+  await buildAndStorePublicSnapshot(c.env.DB, c.env.KV);
+  return c.json({ ok: true, campaigns: catalog.campaigns, lastFlyersAt: now });
+});
+
 adsRoutes.put('/:id/render', async (c) => {
   const pin = c.req.header('X-WCAMBIOS-PIN') || '';
   if (!pin || !(await verifyGeneralPin(c.env, pin))) {
@@ -95,6 +129,13 @@ adsRoutes.put('/:id/render', async (c) => {
   const buf = await c.req.arrayBuffer();
   if (buf.byteLength < 256 || buf.byteLength > 8 * 1024 * 1024) {
     return c.json({ error: 'Tamaño de PNG inválido (máximo 8 MB)' }, 400);
+  }
+  if (c.req.query('skipFinalize') === '1') {
+    const rendered = await putAdCampaignRenderBinaryOnly(c.env.KV, id, buf);
+    if (!rendered) {
+      return c.json({ error: 'Publicidad no encontrada' }, 404);
+    }
+    return c.json({ ok: true, ...rendered });
   }
   const catalog = await putAdCampaignRender(c.env.KV, id, buf);
   if (!catalog) {

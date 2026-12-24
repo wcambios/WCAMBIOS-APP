@@ -147,6 +147,7 @@ export function LogoSyncModal({ open, onClose, onBusyChange }: LogoSyncModalProp
         open={pinOpen}
         onClose={() => setPinOpen(false)}
         loading={busy}
+        loadingLabel="Conectando con Binance P2P y recalculando tasas..."
         icon={<RefreshCw className="h-4 w-4 shrink-0 text-accent" />}
         title="Autorizar Sync Binance P2P"
         description="Ingresa el PIN general de 6 dígitos para consultar Binance P2P en vivo."
@@ -171,8 +172,8 @@ export function LogoSyncModal({ open, onClose, onBusyChange }: LogoSyncModalProp
       />
 
       <LoadingOverlay
-        open={syncingBinance}
-        label="Conectando con Binance P2P y recalculando tasas..."
+        open={busy && !pinOpen}
+        label={syncingBinance ? 'Conectando con Binance P2P y recalculando tasas...' : 'Recargando tasas desde el servidor...'}
       />
     </>
   );

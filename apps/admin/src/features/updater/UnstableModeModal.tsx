@@ -145,6 +145,11 @@ export function UnstableModeModal({ open, onClose, unstable, onUpdated }: Unstab
         title={pinMode === 'deactivate' ? 'Desactivar Modo Inestable' : 'Confirmar Modo Inestable'}
         description="Ingresa el PIN general de 6 dígitos para confirmar esta operación."
         loading={loading}
+        loadingLabel={
+          pinMode === 'deactivate'
+            ? 'Desactivando Cron de tasas inestables...'
+            : `Activando Cron cada ${selected} min...`
+        }
         onConfirm={handlePinConfirm}
       />
 

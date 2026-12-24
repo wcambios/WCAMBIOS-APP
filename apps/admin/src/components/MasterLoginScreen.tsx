@@ -1,4 +1,4 @@
-import { Button, Input, ThemeToggleButton, useBrandLogoUrl, useToast } from '@wcambios/ui';
+import { Button, Input, LoadingOverlay, ThemeToggleButton, useBrandLogoUrl, useToast } from '@wcambios/ui';
 import { LockKeyhole } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { adminApi, setStoredToken } from '../services/adminApi.ts';
@@ -63,6 +63,7 @@ export function MasterLoginScreen({ onSuccess }: { onSuccess: () => void }) {
           {submitting ? 'Verificando...' : 'Ingresar al Panel'}
         </Button>
       </form>
+      <LoadingOverlay open={submitting} label="Verificando clave maestra..." />
     </div>
   );
 }

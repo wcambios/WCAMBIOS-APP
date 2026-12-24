@@ -1,5 +1,16 @@
 import { COUNTRIES, formatDateTimeCL, type CountryCode } from '@wcambios/domain';
-import { Button, CountryFlag, ErrorDetailModal, SectionCard, Spinner, SubCard, Textarea, useToast, type ErrorDetailItem } from '@wcambios/ui';
+import {
+  Button,
+  CountryFlag,
+  ErrorDetailModal,
+  LoadingOverlay,
+  SectionCard,
+  Spinner,
+  SubCard,
+  Textarea,
+  useToast,
+  type ErrorDetailItem,
+} from '@wcambios/ui';
 import { FileText } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useAdminData } from '../../context/AdminDataContext.tsx';
@@ -157,12 +168,15 @@ export function SettingsView({ section }: { section: SettingsSection }) {
     if (!data) return;
     const n = data.flyerNotes[originCode];
     if (!n) return;
+    setBusy(true);
     try {
       await adminApi.updateFlyerNotes(originCode, n.noteBox1, n.noteBox2);
       await refreshState(true);
       showToast(`Notas de flyer ${COUNTRIES[originCode]?.name || originCode} actualizadas`, 'success');
     } catch {
       showToast('Error guardando notas', 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -290,6 +304,10 @@ export function SettingsView({ section }: { section: SettingsSection }) {
           setDollarSyncError(null);
           void handleRefreshDollars();
         }}
+      />
+      <LoadingOverlay
+        open={busy}
+        label="Actualizando configuración en el servidor..."
       />
     </div>
   );

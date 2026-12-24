@@ -7,14 +7,13 @@ import {
   isSameChileDay,
   type CountryCode,
 } from '@wcambios/domain';
-import { Button, CountryFlag, ErrorDetailModal, LoadingOverlay, SectionCard, useToast } from '@wcambios/ui';
+import { Button, CountryFlag, ErrorDetailModal, SectionCard, useToast } from '@wcambios/ui';
 import { Activity, DollarSign, Eraser, History, LockKeyhole, RefreshCw, Send, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { PinModal } from '../../components/PinModal.tsx';
 import { useAdminData } from '../../context/AdminDataContext.tsx';
 import { adminApi } from '../../services/adminApi.ts';
 import { buildSyncErrorState, isPinRejectedError, type SyncErrorState } from '../../utils/syncError.ts';
-import { renderAndUploadAdminAds } from '../flyers/renderAdsPipeline.ts';
 import { BinanceHistoryModal } from './BinanceHistoryModal.tsx';
 import { CountryMatrixModal } from './CountryMatrixModal.tsx';
 import { UnstableModeModal } from './UnstableModeModal.tsx';
@@ -31,12 +30,11 @@ export function UpdaterView() {
     lastFullPublishedAt,
     lastFlyersAt,
     unstable,
+    adsBackgroundSyncing,
     refreshState,
+    runBackgroundAdsSync,
     setCountries,
     setRoutes,
-    setAdCampaigns,
-    setLastFlyersAt,
-    setAdsContextUpdatedAt,
   } = useAdminData();
   const { showToast } = useToast();
 
@@ -77,20 +75,14 @@ export function UpdaterView() {
       } else if (pinAction === 'publish') {
         const res = await adminApi.publishAll(pin);
         setRoutes(res.routes);
-        try {
-          const adsRes = await renderAndUploadAdminAds(pin);
-          setAdCampaigns(adsRes.campaigns);
-          setLastFlyersAt(adsRes.lastFlyersAt);
-          setAdsContextUpdatedAt(adsRes.lastFlyersAt);
-          await refreshState();
-          showToast(
-            `Tasas publicadas y ${adsRes.uploadedCount} publicidad${adsRes.uploadedCount === 1 ? '' : 'es'} actualizada${adsRes.uploadedCount === 1 ? '' : 's'}`,
-            'success',
-          );
-        } catch {
-          await refreshState();
-          showToast('Tasas enviadas a Producción, pero no se pudieron renderizar las publicidades', 'error');
-        }
+        await refreshState(true);
+        setPinAction(null);
+        showToast(
+          'Matriz completa publicada. Actualizando publicidades en segundo plano...',
+          'success',
+        );
+        runBackgroundAdsSync(pin);
+        return;
       } else if (pinAction === 'clearManual') {
         const res = await adminApi.clearManualRates(pin);
         setRoutes(res.routes);
@@ -129,6 +121,12 @@ export function UpdaterView() {
             <span className={`rounded px-1.5 py-0.5 ${badgeTone(flyersGeneratedToday)}`}>
               Sync Flyers: {lastFlyersAt > 0 ? formatDateTimeSecondsCL(lastFlyersAt) : 'Sin registro'}
             </span>
+            {adsBackgroundSyncing && (
+              <span className="inline-flex items-center gap-1 rounded border border-accent-subtle bg-accent-soft px-1.5 py-0.5 text-accent">
+                <RefreshCw className="h-3 w-3 animate-spin" />
+                Actualizando publicidades en segundo plano...
+              </span>
+            )}
           </div>
         }
         actions={
@@ -322,6 +320,13 @@ export function UpdaterView() {
         open={pinAction !== null}
         onClose={() => setPinAction(null)}
         loading={pinBusy}
+        loadingLabel={
+          pinAction === 'sync'
+            ? 'Conectando con Binance P2P y recalculando tasas...'
+            : pinAction === 'publish'
+              ? 'Publicando matriz completa a Calculadora...'
+              : 'Limpiando tasas manuales...'
+        }
         icon={
           pinAction === 'sync' ? (
             <RefreshCw className="h-4 w-4 shrink-0 text-accent" />
@@ -356,15 +361,6 @@ export function UpdaterView() {
           setSyncError(null);
           setPinAction('sync');
         }}
-      />
-
-      <LoadingOverlay
-        open={(pinAction === 'sync' || pinAction === 'publish') && pinBusy}
-        label={
-          pinAction === 'publish'
-            ? 'Publicando tasas y actualizando publicidades...'
-            : 'Conectando con Binance P2P y recalculando tasas...'
-        }
       />
     </div>
   );

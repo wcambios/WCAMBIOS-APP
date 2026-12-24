@@ -82,7 +82,7 @@ export function SnapAnchorSelector({ value, onChange }: SnapAnchorSelectorProps)
           onClick={() => onChange('auto')}
           className={`mt-1 w-full min-h-[32px] cursor-pointer rounded border px-2.5 py-1 text-[11px] font-extrabold transition ${
             value === 'auto'
-              ? 'selected-subtle shadow-btn'
+              ? 'selected-subtle shadow-btn hover:opacity-85'
               : 'border-control bg-button-secondary text-muted hover:text-primary'
           }`}
         >

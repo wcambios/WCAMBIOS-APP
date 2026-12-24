@@ -25,7 +25,7 @@ export default defineConfig({
         name: 'WCAMBIOS — Cotizador Oficial',
         short_name: 'WCAMBIOS',
         description: 'Cotizador oficial de envíos y remesas internacionales en tiempo real.',
-        theme_color: '#0B0F17',
+        theme_color: '#151B26',
         background_color: '#040d3a',
         display: 'standalone',
         orientation: 'portrait',

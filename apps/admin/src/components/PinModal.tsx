@@ -1,4 +1,4 @@
-import { Button, Input, Modal } from '@wcambios/ui';
+import { Button, Input, LoadingOverlay, Modal } from '@wcambios/ui';
 import { KeyRound } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 
@@ -9,6 +9,7 @@ interface PinModalProps {
   icon?: ReactNode;
   description?: string;
   loading?: boolean;
+  loadingLabel?: string;
   onConfirm: (pin: string) => Promise<void> | void;
 }
 
@@ -19,6 +20,7 @@ export function PinModal({
   icon,
   description = 'Ingresa el PIN operativo de 6 dígitos para continuar.',
   loading = false,
+  loadingLabel = 'Verificando PIN y ejecutando operación...',
   onConfirm,
 }: PinModalProps) {
   const [pin, setPin] = useState('');
@@ -64,6 +66,7 @@ export function PinModal({
           </Button>
         </div>
       </form>
+      <LoadingOverlay open={open && loading} label={loadingLabel} />
     </Modal>
   );
 }

@@ -1,6 +1,6 @@
 import type { CreativeGrid } from '@wcambios/domain';
 import { NumericInput } from '@wcambios/ui';
-import { Crosshair, Grid3x3, Magnet, Plus, RotateCcw, RotateCw, ZoomIn } from 'lucide-react';
+import { Crosshair, Grid3x3, Magnet, Plus, Redo2, RotateCcw, RotateCw, Undo2, ZoomIn } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { GridGuidesModal } from '../canvas-editor/GridGuidesModal.tsx';
 import { SnapAnchorSelector, type SnapAnchor } from '../canvas-editor/SnapAnchorSelector.tsx';
@@ -10,6 +10,20 @@ export interface MagneticTransform {
   y: number;
   scale: number;
   rotation: number;
+}
+
+export interface StudioTabItem {
+  id: string;
+  label: string;
+  icon: ReactNode;
+  content?: ReactNode;
+}
+
+export interface StudioHistoryActions {
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
 }
 
 interface MagneticCanvasEditorProps {
@@ -24,9 +38,8 @@ interface MagneticCanvasEditorProps {
   scaleLabel?: string;
   defaultValue: MagneticTransform;
   onChange: (next: MagneticTransform) => void;
-  /** Lista resumida de capas para clic directo y arrastre inmediato sin salto de coordenadas. */
+  /** Lista resumida de capas para arrastre directo de la capa seleccionada en el panel de capas. */
   layers?: Array<MagneticTransform & { id: string }>;
-  onSelectLayer?: (layerId: string) => void;
   onUpdateLayerById?: (layerId: string, next: MagneticTransform) => void;
   /** Id de capa HTML `[data-layer-id]` para medición real `DOMRect` de texto o imagen. */
   selectedLayerId?: string | null;
@@ -36,20 +49,26 @@ interface MagneticCanvasEditorProps {
   disabled?: boolean;
   /** En "three-column" renderiza controles en columna derecha y ajusta el lienzo central proporcionalmente a 10px arriba/abajo. */
   layoutMode?: 'stacked' | 'three-column';
+  stackedFixedViewport?: boolean;
   leftColumnSlot?: ReactNode;
   rightColumnHeaderSlot?: ReactNode;
+  expandToggleSlot?: ReactNode;
+  historyActions?: StudioHistoryActions;
   controlsTopSlot?: ReactNode;
   rightFooterSlot?: ReactNode;
+  tabs?: StudioTabItem[];
+  activeTabId?: string;
+  onChangeTab?: (tabId: string) => void;
   children: ReactNode;
 }
 
 function computeAxisLines(count: number): number[] {
   const safe = Math.max(0, Math.trunc(count));
   if (safe <= 0) return [];
-  if (safe === 1) return [50];
+  // Dibuja exactamente `count` líneas guía equidistantes interiores (ej. 4 -> 20, 40, 60, 80)
   const lines: number[] = [];
-  for (let i = 1; i < safe; i += 1) {
-    lines.push(Number(((i * 100) / safe).toFixed(2)));
+  for (let i = 1; i <= safe; i += 1) {
+    lines.push(Number(((i * 100) / (safe + 1)).toFixed(2)));
   }
   return lines;
 }
@@ -77,15 +96,19 @@ function snapAxisHybrid(params: {
   enabled: boolean;
   axisAnchor: AxisAnchor;
 }): { value: number; matchedGuide: number | null } {
-  const { rawPct, sizePct, guides, divisionsCount, canvasAxisPx, enabled, axisAnchor } = params;
-  if (!enabled) return { value: Number(rawPct.toFixed(1)), matchedGuide: null };
+  const { rawPct, sizePct, guides, canvasAxisPx, enabled, axisAnchor } = params;
+  // Si Imán está desactivado se desactiva por completo (sin guías ni centro)
+  if (!enabled) return { value: Number(rawPct.toFixed(2)), matchedGuide: null };
 
-  // Umbral en píxeles reales (~6px) limitado al 28% del paso entre celdas para evitar solapamientos en 20x20
+  // Con guías 0×0 y el Imán activo, habilita el imán central 1×1 (50%); si hay guías, usa exactamente esas guías
+  const effectiveGuides = guides.length === 0 ? [50] : Array.from(new Set(guides));
+
+  // Umbral en píxeles reales (~6px) limitado al 28% del espacio entre guías para evitar solapamientos densos
   const pxPct = canvasAxisPx > 0 ? (6 / canvasAxisPx) * 100 : 1.5;
-  const cellStepPct = divisionsCount >= 2 ? 100 / divisionsCount : 50;
+  const cellStepPct = 100 / (effectiveGuides.length + 1);
   const threshold = Math.min(pxPct, cellStepPct * 0.28);
 
-  const snapPoints = Array.from(new Set([...guides, 50]));
+  const snapPoints = effectiveGuides;
   const half = Math.max(0, sizePct) / 2;
 
   let bestVal = rawPct;
@@ -116,7 +139,7 @@ function snapAxisHybrid(params: {
         const score = dist + cand.penalty + centerBonus;
         if (score < bestScore) {
           bestScore = score;
-          bestVal = Number(cand.target.toFixed(1));
+          bestVal = Number(cand.target.toFixed(2));
           bestGuide = g;
         }
       }
@@ -124,7 +147,7 @@ function snapAxisHybrid(params: {
   }
 
   return {
-    value: Math.max(-150, Math.min(250, Number(bestVal.toFixed(1)))),
+    value: Math.max(-150, Math.min(250, Number(bestVal.toFixed(2)))),
     matchedGuide: bestGuide,
   };
 }
@@ -148,7 +171,6 @@ export function MagneticCanvasEditor({
   defaultValue,
   onChange,
   layers,
-  onSelectLayer,
   onUpdateLayerById,
   selectedLayerId = null,
   elementWidthPct = 0,
@@ -156,10 +178,16 @@ export function MagneticCanvasEditor({
   invertDrag = false,
   disabled = false,
   layoutMode = 'stacked',
+  stackedFixedViewport = false,
   leftColumnSlot,
   rightColumnHeaderSlot,
+  expandToggleSlot,
+  historyActions,
   controlsTopSlot,
   rightFooterSlot,
+  tabs,
+  activeTabId,
+  onChangeTab,
   children,
 }: MagneticCanvasEditorProps) {
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -196,18 +224,27 @@ export function MagneticCanvasEditor({
     const handleWheel = (e: WheelEvent) => {
       if (disabled) return;
       e.preventDefault();
-      const step = e.deltaY < 0 ? 2 : -2;
+      // En Windows/Chrome Shift+rueda suele llegar en deltaX en lugar de deltaY
+      const delta = e.deltaY !== 0 ? e.deltaY : e.deltaX;
+      if (delta === 0) return;
+      const stepSize = e.shiftKey ? 2 : 0.5;
+      const step = delta < 0 ? stepSize : -stepSize;
       const curr = latestValueRef.current;
-      const nextScale = Math.max(minScale, Math.min(maxScale, Math.round(curr.scale + step)));
+      const nextScale = Math.max(
+        minScale,
+        Math.min(maxScale, Number((curr.scale + step).toFixed(1))),
+      );
       if (nextScale !== curr.scale) {
-        latestOnChangeRef.current({ ...curr, scale: nextScale });
+        const nextObj = { ...curr, scale: nextScale };
+        latestValueRef.current = nextObj;
+        latestOnChangeRef.current(nextObj);
       }
     };
     el.addEventListener('wheel', handleWheel, { passive: false });
     return () => el.removeEventListener('wheel', handleWheel);
   }, [disabled, minScale, maxScale]);
 
-  // Micro-desplazamiento preciso de la capa activa con teclas de flecha (Shift = 1%, normal = 0.2%)
+  // Micro-desplazamiento preciso de la capa activa con teclas de flecha (Shift = 0.5%, normal = 0.05%)
   useEffect(() => {
     if (disabled) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -233,7 +270,7 @@ export function MagneticCanvasEditor({
         return;
       }
       e.preventDefault();
-      const step = e.shiftKey ? 1 : 0.2;
+      const step = e.shiftKey ? 0.5 : 0.05;
       const sign = invertDrag ? -1 : 1;
       const curr = latestValueRef.current;
       let nextX = curr.x;
@@ -244,8 +281,8 @@ export function MagneticCanvasEditor({
       if (e.key === 'ArrowDown') nextY += step * sign;
       const nextObj: MagneticTransform = {
         ...curr,
-        x: Math.max(-150, Math.min(250, Number(nextX.toFixed(1)))),
-        y: Math.max(-150, Math.min(250, Number(nextY.toFixed(1)))),
+        x: Math.max(-150, Math.min(250, Number(nextX.toFixed(2)))),
+        y: Math.max(-150, Math.min(250, Number(nextY.toFixed(2)))),
       };
       latestValueRef.current = nextObj;
       latestOnChangeRef.current(nextObj);
@@ -274,16 +311,33 @@ export function MagneticCanvasEditor({
         const unit = Math.max(1, Math.floor(Math.min(availW / rw, availH / rh)));
         setFittedSize({ w: unit * rw, h: unit * rh });
       } else {
-        const availW = Math.max(120, rect.width - 2);
-        const unit = Math.max(1, Math.floor(availW / rw));
-        setFittedSize({ w: unit * rw, h: unit * rh });
+        const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+        // Margen lateral uniforme de 20px por lado en móvil (40px + 2px borde) para scroll vertical táctil
+        const availW = Math.max(120, rect.width - (isMobileViewport ? 42 : 2));
+        if (isMobileViewport && typeof window !== 'undefined') {
+          // Misma cota expandido o contraído para conservar exactamente el mismo tamaño del lienzo
+          const availH = Math.max(150, Math.floor(window.innerHeight * 0.56));
+          const unit = Math.max(1, Math.floor(Math.min(availW / rw, availH / rh)));
+          setFittedSize({ w: unit * rw, h: unit * rh });
+        } else {
+          const unit = Math.max(1, Math.floor(availW / rw));
+          setFittedSize({ w: unit * rw, h: unit * rh });
+        }
       }
     };
 
     recalc();
     const ro = new ResizeObserver(recalc);
     ro.observe(targetEl);
-    return () => ro.disconnect();
+    if (layoutMode !== 'three-column' && typeof window !== 'undefined') {
+      window.addEventListener('resize', recalc);
+    }
+    return () => {
+      ro.disconnect();
+      if (layoutMode !== 'three-column' && typeof window !== 'undefined') {
+        window.removeEventListener('resize', recalc);
+      }
+    };
   }, [layoutMode, formatRatio, containerClassName]);
 
   const vLines = useMemo(() => computeAxisLines(grid.vertical), [grid.vertical]);
@@ -324,24 +378,8 @@ export function MagneticCanvasEditor({
       return;
     }
 
-    let hitLayerId: string | null = null;
-    if (onSelectLayer && typeof document !== 'undefined' && typeof document.elementsFromPoint === 'function') {
-      const stack = document.elementsFromPoint(e.clientX, e.clientY);
-      for (const node of stack) {
-        if (!(node instanceof HTMLElement)) continue;
-        if (!canvasEl.contains(node)) continue;
-        const holder = node.closest('[data-layer-id]') as HTMLElement | null;
-        if (holder && canvasEl.contains(holder) && holder.dataset.layerId) {
-          hitLayerId = holder.dataset.layerId;
-          break;
-        }
-      }
-    }
-
-    const activeDragId = hitLayerId ?? selectedLayerId;
-    if (hitLayerId && hitLayerId !== selectedLayerId) {
-      onSelectLayer?.(hitLayerId);
-    }
+    // Selección exclusiva desde las tarjetas de Capas: mover o tocar el lienzo siempre opera la capa activa
+    const activeDragId = selectedLayerId;
 
     const matchedLayer = activeDragId ? layers?.find((l) => l.id === activeDragId) : undefined;
     const startTransform: MagneticTransform = matchedLayer
@@ -437,11 +475,11 @@ export function MagneticCanvasEditor({
     const curr = latestValueRef.current;
     let nextObj: MagneticTransform;
     if (field === 'scale') {
-      nextObj = { ...curr, scale: Math.max(minScale, Math.min(maxScale, Math.round(parsed))) };
+      nextObj = { ...curr, scale: Math.max(minScale, Math.min(maxScale, Number(parsed.toFixed(1)))) };
     } else if (field === 'rotation') {
       nextObj = { ...curr, rotation: Math.max(-360, Math.min(360, Math.round(parsed))) };
     } else {
-      nextObj = { ...curr, [field]: Math.max(-150, Math.min(250, Number(parsed.toFixed(1)))) };
+      nextObj = { ...curr, [field]: Math.max(-150, Math.min(250, Number(parsed.toFixed(2)))) };
     }
     latestValueRef.current = nextObj;
     onChange(nextObj);
@@ -456,25 +494,33 @@ export function MagneticCanvasEditor({
     onChange(nextObj);
   };
 
+  const hasGuides = grid.vertical > 0 || grid.horizontal > 0;
+  const squareToolBtnClass =
+    'inline-flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded border border-control bg-button-secondary text-muted transition hover:bg-accent-soft hover:text-accent disabled:opacity-40';
+
   const toolbarSection = (
     <div className="flex flex-wrap items-center justify-between gap-1">
       <div className="flex flex-wrap items-center gap-1">
         <button
           type="button"
           onClick={() => setGuidesModalOpen(true)}
-          className="inline-flex min-h-[30px] cursor-pointer items-center gap-1 rounded border border-accent-subtle bg-accent-soft px-2 text-[11px] font-bold text-accent transition hover:opacity-85"
+          className={`inline-flex min-h-[30px] cursor-pointer items-center gap-1 rounded border px-2 text-[11px] font-bold transition ${
+            hasGuides
+              ? 'border-accent-subtle bg-accent-soft text-accent hover:opacity-85'
+              : 'border-control bg-button-secondary text-muted hover:bg-accent-soft hover:text-accent'
+          }`}
         >
           <Plus className="h-3.5 w-3.5" />
-          <span>
-            Guías ({grid.vertical}×{grid.horizontal})
-          </span>
+          <span>{hasGuides ? `Guías (${grid.vertical}×${grid.horizontal})` : 'Guías (0)'}</span>
         </button>
         <button
           type="button"
           onClick={() => setShowGuides((s) => !s)}
           title="Mostrar / ocultar líneas guía"
           className={`inline-flex min-h-[30px] cursor-pointer items-center gap-1 rounded border px-2 text-[11px] font-bold transition ${
-            showGuides ? 'selected-subtle' : 'border-control bg-button-secondary text-muted'
+            showGuides
+              ? 'selected-subtle hover:opacity-85'
+              : 'border-control bg-button-secondary text-muted hover:bg-accent-soft hover:text-accent'
           }`}
         >
           <Grid3x3 className="h-3.5 w-3.5" />
@@ -485,7 +531,9 @@ export function MagneticCanvasEditor({
           onClick={() => setSnapEnabled((s) => !s)}
           title="Activar / desactivar imán magnético"
           className={`inline-flex min-h-[30px] cursor-pointer items-center gap-1 rounded border px-2 text-[11px] font-bold transition ${
-            snapEnabled ? 'selected-subtle' : 'border-control bg-button-secondary text-muted'
+            snapEnabled
+              ? 'selected-subtle hover:opacity-85'
+              : 'border-control bg-button-secondary text-muted hover:bg-accent-soft hover:text-accent'
           }`}
         >
           <Magnet className="h-3.5 w-3.5" />
@@ -494,24 +542,51 @@ export function MagneticCanvasEditor({
       </div>
 
       <div className="flex items-center gap-1">
+        {historyActions && (
+          <>
+            <button
+              type="button"
+              disabled={!historyActions.canUndo}
+              onClick={historyActions.onUndo}
+              title="Deshacer (Ctrl+Z)"
+              aria-label="Deshacer"
+              className={squareToolBtnClass}
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={!historyActions.canRedo}
+              onClick={historyActions.onRedo}
+              title="Rehacer (Ctrl+Y)"
+              aria-label="Rehacer"
+              className={squareToolBtnClass}
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </button>
+          </>
+        )}
         <button
           type="button"
           disabled={disabled}
           onClick={() => onChange({ ...value, x: 50, y: 50 })}
-          className="inline-flex min-h-[30px] cursor-pointer items-center gap-1 rounded border border-control bg-button-secondary px-2 text-[11px] font-bold text-primary transition hover:bg-accent-soft hover:text-accent disabled:opacity-40"
+          title="Centrar elemento"
+          aria-label="Centrar elemento"
+          className="inline-flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded border border-control bg-button-secondary text-primary transition hover:bg-accent-soft hover:text-accent disabled:opacity-40"
         >
           <Crosshair className="h-3.5 w-3.5" />
-          <span>Centrar</span>
         </button>
         <button
           type="button"
           disabled={disabled}
           onClick={() => onChange(defaultValue)}
           title="Restablecer posición, tamaño y giro"
-          className="inline-flex min-h-[30px] cursor-pointer items-center gap-1 rounded border border-control bg-button-secondary px-2 text-[11px] font-bold text-muted transition hover:text-primary disabled:opacity-40"
+          aria-label="Restablecer posición, tamaño y giro"
+          className="inline-flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded border border-control bg-button-secondary text-primary transition hover:bg-accent-soft hover:text-accent disabled:opacity-40"
         >
           <RotateCcw className="h-3.5 w-3.5" />
         </button>
+        {expandToggleSlot}
       </div>
     </div>
   );
@@ -520,7 +595,7 @@ export function MagneticCanvasEditor({
     <div
       ref={stackedProbeRef}
       className={`mx-auto flex w-full items-center justify-center ${
-        layoutMode === 'three-column' ? 'h-full' : containerClassName
+        layoutMode === 'three-column' ? 'h-full' : `touch-pan-y px-5 md:px-0 ${containerClassName}`
       }`}
     >
       <div className="shrink-0 overflow-hidden rounded-none border border-subtle">
@@ -542,42 +617,56 @@ export function MagneticCanvasEditor({
         >
           {children}
 
-          {showGuides && (
+          {(showGuides || (snapEnabled && (activeGuideX !== null || activeGuideY !== null))) && (
             <div className="pointer-events-none absolute inset-0 z-30">
-              {vLines.map((g, idx) => {
-                const isActive = activeGuideX !== null && Math.abs(activeGuideX - g) < 0.2;
-                return (
-                  <div
-                    key={`v-${idx}-${g}`}
-                    style={{
-                      left: `${g}%`,
-                      borderColor: !isActive && grid.color ? grid.color : undefined,
-                    }}
-                    className={`absolute top-0 bottom-0 transition-colors ${
-                      isActive
-                        ? 'w-px bg-cyan-400'
-                        : `w-px border-l border-dashed ${grid.color ? '' : 'border-white/30'}`
-                    }`}
-                  />
-                );
-              })}
-              {hLines.map((g, idx) => {
-                const isActive = activeGuideY !== null && Math.abs(activeGuideY - g) < 0.2;
-                return (
-                  <div
-                    key={`h-${idx}-${g}`}
-                    style={{
-                      top: `${g}%`,
-                      borderColor: !isActive && grid.color ? grid.color : undefined,
-                    }}
-                    className={`absolute right-0 left-0 transition-colors ${
-                      isActive
-                        ? 'h-px bg-cyan-400'
-                        : `h-px border-t border-dashed ${grid.color ? '' : 'border-white/30'}`
-                    }`}
-                  />
-                );
-              })}
+              {showGuides &&
+                vLines.map((g, idx) => {
+                  const isActive = activeGuideX !== null && Math.abs(activeGuideX - g) < 0.2;
+                  return (
+                    <div
+                      key={`v-${idx}-${g}`}
+                      style={{
+                        left: `${g}%`,
+                        borderColor: !isActive && grid.color ? grid.color : undefined,
+                      }}
+                      className={`absolute top-0 bottom-0 transition-colors ${
+                        isActive
+                          ? 'w-px bg-cyan-400'
+                          : `w-px border-l border-dashed ${grid.color ? '' : 'border-white/30'}`
+                      }`}
+                    />
+                  );
+                })}
+              {snapEnabled && vLines.length === 0 && activeGuideX !== null && (
+                <div
+                  style={{ left: `${activeGuideX}%` }}
+                  className="absolute top-0 bottom-0 w-px bg-cyan-400"
+                />
+              )}
+              {showGuides &&
+                hLines.map((g, idx) => {
+                  const isActive = activeGuideY !== null && Math.abs(activeGuideY - g) < 0.2;
+                  return (
+                    <div
+                      key={`h-${idx}-${g}`}
+                      style={{
+                        top: `${g}%`,
+                        borderColor: !isActive && grid.color ? grid.color : undefined,
+                      }}
+                      className={`absolute right-0 left-0 transition-colors ${
+                        isActive
+                          ? 'h-px bg-cyan-400'
+                          : `h-px border-t border-dashed ${grid.color ? '' : 'border-white/30'}`
+                      }`}
+                    />
+                  );
+                })}
+              {snapEnabled && hLines.length === 0 && activeGuideY !== null && (
+                <div
+                  style={{ top: `${activeGuideY}%` }}
+                  className="absolute right-0 left-0 h-px bg-cyan-400"
+                />
+              )}
             </div>
           )}
         </div>
@@ -595,7 +684,8 @@ export function MagneticCanvasEditor({
           disabled={disabled}
           min={minScale}
           max={maxScale}
-          value={Math.max(minScale, Math.min(maxScale, Math.round(value.scale)))}
+          step={0.5}
+          value={Math.max(minScale, Math.min(maxScale, Number(value.scale.toFixed(1))))}
           onChange={(e) => onChange({ ...value, scale: Number(e.target.value) })}
           className="min-w-0 flex-1 accent-[#2548E8]"
         />
@@ -605,11 +695,11 @@ export function MagneticCanvasEditor({
             disabled={disabled}
             min={minScale}
             max={maxScale}
-            step={1}
-            decimals={0}
+            step={0.5}
+            decimals={1}
             suffix="%"
             ariaLabel={scaleLabel}
-            value={Math.round(value.scale)}
+            value={Number(value.scale.toFixed(1))}
             onChange={(next) => commitNumericField('scale', next)}
           />
         </div>
@@ -623,11 +713,12 @@ export function MagneticCanvasEditor({
             disabled={disabled}
             min={-150}
             max={250}
-            step={0.5}
-            decimals={1}
+            step={0.01}
+            decimals={2}
+            minDecimals={2}
             allowNegative
             ariaLabel="Posición X"
-            value={Number(value.x.toFixed(1))}
+            value={Number(value.x.toFixed(2))}
             onChange={(next) => commitNumericField('x', next)}
           />
         </div>
@@ -638,11 +729,12 @@ export function MagneticCanvasEditor({
             disabled={disabled}
             min={-150}
             max={250}
-            step={0.5}
-            decimals={1}
+            step={0.01}
+            decimals={2}
+            minDecimals={2}
             allowNegative
             ariaLabel="Posición Y"
-            value={Number(value.y.toFixed(1))}
+            value={Number(value.y.toFixed(2))}
             onChange={(next) => commitNumericField('y', next)}
           />
         </div>
@@ -679,6 +771,48 @@ export function MagneticCanvasEditor({
     </div>
   );
 
+  const transformTabBody = (
+    <div className="space-y-2">
+      <SnapAnchorSelector value={anchor} onChange={setAnchor} />
+      {controlsTopSlot}
+      {numericControls}
+    </div>
+  );
+
+  const hasTabs = Array.isArray(tabs) && tabs.length > 0;
+  const currentTab = hasTabs
+    ? tabs.find((t) => t.id === activeTabId) || tabs[0]
+    : null;
+  const activeTabBody = currentTab
+    ? currentTab.content !== undefined
+      ? currentTab.content
+      : transformTabBody
+    : null;
+
+  const tabsBarNode = hasTabs ? (
+    <div
+      className="grid gap-1 rounded-md border border-subtle bg-card p-1"
+      style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
+    >
+      {tabs.map((tab) => {
+        const isActive = currentTab?.id === tab.id;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => onChangeTab?.(tab.id)}
+            className={`inline-flex min-h-[34px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded px-1 py-1 text-[10px] leading-none font-bold transition sm:flex-row sm:gap-1.5 sm:px-2 sm:text-[11px] ${
+              isActive ? 'selected-subtle shadow-btn hover:opacity-85' : 'text-muted hover:text-primary'
+            }`}
+          >
+            {tab.icon}
+            <span className="max-w-full truncate">{tab.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  ) : null;
+
   return (
     <>
       {layoutMode === 'three-column' ? (
@@ -694,23 +828,55 @@ export function MagneticCanvasEditor({
             {canvasViewport}
           </div>
 
-          <div className="order-3 flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain rounded-md border border-subtle bg-input/30 p-2">
-            {rightColumnHeaderSlot}
+          <div className="order-3 flex min-h-0 flex-col overflow-hidden rounded-md border border-subtle bg-input/30 p-2">
+            <div className="shrink-0 space-y-2 border-b border-subtle/60 pb-2">
+              {rightColumnHeaderSlot}
+              {toolbarSection}
+              {tabsBarNode}
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pt-2 pr-0.5">
+              {hasTabs ? (
+                activeTabBody
+              ) : (
+                <div className="space-y-2">
+                  {transformTabBody}
+                  {rightFooterSlot}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : stackedFixedViewport ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden">
+          <div className="shrink-0 space-y-1.5">
             {toolbarSection}
-            <SnapAnchorSelector value={anchor} onChange={setAnchor} />
-            {controlsTopSlot}
-            {numericControls}
-            {rightFooterSlot}
+            {canvasViewport}
+            {tabsBarNode}
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5">
+            {hasTabs ? (
+              activeTabBody
+            ) : (
+              <div className="space-y-2">
+                {transformTabBody}
+                {rightFooterSlot}
+              </div>
+            )}
           </div>
         </div>
       ) : (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           {toolbarSection}
           {canvasViewport}
-          <SnapAnchorSelector value={anchor} onChange={setAnchor} />
-          {controlsTopSlot}
-          {numericControls}
-          {rightFooterSlot}
+          {tabsBarNode}
+          {hasTabs ? (
+            <div>{activeTabBody}</div>
+          ) : (
+            <div className="space-y-1.5">
+              {transformTabBody}
+              {rightFooterSlot}
+            </div>
+          )}
         </div>
       )}
 

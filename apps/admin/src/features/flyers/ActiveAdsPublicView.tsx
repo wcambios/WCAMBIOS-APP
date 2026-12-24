@@ -24,6 +24,7 @@ export function ActiveAdsPublicView({ onOpenManager }: ActiveAdsPublicViewProps)
     setLastFlyersAt,
     setAdsContextUpdatedAt,
     reloading,
+    adsBackgroundSyncing,
     refreshState,
   } = useAdminData();
   const dynamicContext = useAdminDynamicContext();
@@ -69,7 +70,7 @@ export function ActiveAdsPublicView({ onOpenManager }: ActiveAdsPublicViewProps)
         campaigns={visibleCampaigns}
         dynamicContext={dynamicContext}
         apiBase={API_BASE}
-        loading={reloading || busy}
+        loading={reloading || busy || adsBackgroundSyncing}
         needsDailyGenerate={needsDailyGenerate}
         lastFlyersAt={lastFlyersAt}
         onRefresh={async () => {
@@ -86,6 +87,7 @@ export function ActiveAdsPublicView({ onOpenManager }: ActiveAdsPublicViewProps)
           if (!busy) setPinOpen(false);
         }}
         loading={busy}
+        loadingLabel="Renderizando PNGs paralelos y publicando en KV..."
         icon={<Sparkles className="h-4 w-4 shrink-0 text-accent" />}
         title="Autorizar Publicidades"
         description={`Ingresa el PIN general de 6 dígitos para generar y guardar en KV los PNGs actuales (${visibleCampaigns.length} activos).`}

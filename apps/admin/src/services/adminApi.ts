@@ -378,6 +378,36 @@ export const adminApi = {
       method: 'POST',
       headers: { 'X-WCAMBIOS-PIN': pin },
     }),
+  uploadAdRenderBinaryOnly: async (
+    id: string,
+    blob: Blob,
+    pin: string,
+  ): Promise<{ ok: boolean; id: string; renderUpdatedAt: number; renderSizeBytes: number }> => {
+    const token = getStoredToken();
+    const res = await fetch(`${API_BASE}/api/admin/ads/${encodeURIComponent(id)}/render?skipFinalize=1`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'image/png',
+        'X-WCAMBIOS-PIN': pin,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: blob,
+    });
+    if (!res.ok) {
+      const errData = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errData.error || 'Error subiendo PNG de publicidad');
+    }
+    return res.json();
+  },
+  finalizeAdRenders: (
+    items: Array<{ id: string; renderUpdatedAt: number; renderSizeBytes: number }>,
+    pin: string,
+  ) =>
+    apiJson<{ ok: boolean; campaigns: AdCampaign[]; lastFlyersAt: number }>('/api/admin/ads/renders/finalize', {
+      method: 'POST',
+      headers: { 'X-WCAMBIOS-PIN': pin },
+      body: JSON.stringify({ items }),
+    }),
   uploadAdRender: async (
     id: string,
     blob: Blob,

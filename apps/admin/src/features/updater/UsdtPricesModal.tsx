@@ -7,7 +7,7 @@ import {
   parseEsCLNumber,
   type CountryCode,
 } from '@wcambios/domain';
-import { Button, CountryFlag, Modal, NumericInput, useToast } from '@wcambios/ui';
+import { Button, CountryFlag, LoadingOverlay, Modal, NumericInput, useToast } from '@wcambios/ui';
 import { DollarSign, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { adminApi } from '../../services/adminApi.ts';
@@ -258,6 +258,7 @@ export function UsdtPricesModal({ open, onClose, countries, onSaved }: UsdtPrice
           </div>
         ))}
       </div>
+      <LoadingOverlay open={open && saving} label="Guardando precios USDT y recalculando..." />
     </Modal>
   );
 }

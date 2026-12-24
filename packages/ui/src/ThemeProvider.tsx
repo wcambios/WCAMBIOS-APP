@@ -9,12 +9,23 @@ interface ThemeContextValue {
 }
 
 const STORAGE_KEY = 'wcambios_theme';
+// Coincide exactamente con --bg-card para fundir barras superior e inferior del sistema en ambas PWAs
 const THEME_COLORS: Record<ThemeMode, string> = {
-  dark: '#0B0F17',
-  light: '#F8FAFC',
+  dark: '#151B26',
+  light: '#FFFFFF',
 };
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
+
+function syncMetaTag(name: string, content: string) {
+  let meta = document.querySelector(`meta[name="${name}"]`) as HTMLMetaElement | null;
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.name = name;
+    document.head.appendChild(meta);
+  }
+  meta.content = content;
+}
 
 function applyThemeToDom(theme: ThemeMode) {
   const root = document.documentElement;
@@ -23,13 +34,10 @@ function applyThemeToDom(theme: ThemeMode) {
   } else {
     root.classList.remove('dark');
   }
-  let meta = document.querySelector('meta[name="theme-color"]') as HTMLMetaElement | null;
-  if (!meta) {
-    meta = document.createElement('meta');
-    meta.name = 'theme-color';
-    document.head.appendChild(meta);
-  }
-  meta.content = THEME_COLORS[theme];
+  // Informa al navegador y al WebAPK el esquema cromático activo para barra de navegación y controles nativos
+  root.style.colorScheme = theme;
+  syncMetaTag('color-scheme', theme === 'dark' ? 'dark' : 'light');
+  syncMetaTag('theme-color', THEME_COLORS[theme]);
 }
 
 export function ThemeProvider({ children, defaultTheme = 'dark' }: { children: ReactNode; defaultTheme?: ThemeMode }) {

@@ -17,6 +17,7 @@ import {
   DynamicAdsGallery,
   ExchangeRateSelector,
   LaunchSplash,
+  LoadingOverlay,
   OperationTypeSelector,
   QuoteResultCard,
   SearchableSelect,
@@ -255,10 +256,20 @@ function ClienteCalculatorView() {
   return (
     <div className="min-h-dvh bg-app pt-[calc(49px+env(safe-area-inset-top))] pb-[calc(45px+env(safe-area-inset-bottom))] text-primary sm:pb-[49px]">
       <LaunchSplash ready={!metaLoading || meta !== null || metaError !== null} />
+      <LoadingOverlay
+        open={metaLoading || adsLoading || dailyRatesLoading}
+        label={
+          adsLoading
+            ? 'Cargando publicidades vigentes...'
+            : dailyRatesLoading
+              ? 'Cargando tasas del día...'
+              : 'Sincronizando tasas con el servidor...'
+        }
+      />
       <AppHeader
         title="WCAMBIOS"
         onLogoClick={() => void loadMeta(true)}
-        logoSpinning={metaLoading || quoteLoading || adsLoading || dailyRatesLoading}
+        logoSpinning={quoteLoading}
         logoTitle="Tocar logo para actualizar tasas"
         rightSlot={
           <Button

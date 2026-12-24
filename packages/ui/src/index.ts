@@ -31,6 +31,7 @@ export * from './components/SwapButton.tsx';
 export * from './components/Textarea.tsx';
 export * from './components/ThemeToggleButton.tsx';
 export * from './components/ToastProvider.tsx';
+export * from './components/UnifiedAdPreview.tsx';
 export * from './utils/clipboard.ts';
 export * from './utils/compositeRenderer.ts';
 export * from './utils/download.ts';

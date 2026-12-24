@@ -3,7 +3,17 @@ import {
   getBankSelectOptions,
   isInvalidAccountValue,
 } from '@wcambios/domain';
-import { BankCombobox, Button, IconButton, Input, SectionCard, Textarea, copyToClipboard, useToast } from '@wcambios/ui';
+import {
+  BankCombobox,
+  Button,
+  IconButton,
+  Input,
+  LoadingOverlay,
+  SectionCard,
+  Textarea,
+  copyToClipboard,
+  useToast,
+} from '@wcambios/ui';
 import { BookMarked, ClipboardPaste, Copy, CreditCard, Eraser, Layers, Save, Wand2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { adminApi } from '../../services/adminApi.ts';
@@ -30,6 +40,7 @@ export function AccountFormatterView() {
 
   const [accounts, setAccounts] = useState<SavedAccountRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [copyingSeq, setCopyingSeq] = useState(false);
   const [pasteHighlight, setPasteHighlight] = useState(false);
   const [agendaOpen, setAgendaOpen] = useState(false);
@@ -205,6 +216,7 @@ export function AccountFormatterView() {
       showToast('Ingresa un título/alias válido de al menos 3 letras', 'error');
       return;
     }
+    setBusyLabel(editingId ? 'Actualizando cuenta en agenda...' : 'Guardando cuenta en agenda D1...');
     try {
       const res = await adminApi.saveAccount({
         id: editingId,
@@ -220,6 +232,8 @@ export function AccountFormatterView() {
       showToast('Cuenta guardada en agenda D1', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error guardando cuenta', 'error');
+    } finally {
+      setBusyLabel(null);
     }
   };
 
@@ -420,6 +434,7 @@ export function AccountFormatterView() {
           })
         }
         onDeleteOne={async (id) => {
+          setBusyLabel('Eliminando cuenta de agenda...');
           try {
             const res = await adminApi.deleteAccount(id);
             setAccounts(res.accounts);
@@ -427,6 +442,8 @@ export function AccountFormatterView() {
             showToast('Cuenta eliminada', 'info');
           } catch {
             showToast('Error al eliminar cuenta', 'error');
+          } finally {
+            setBusyLabel(null);
           }
         }}
         onDeleteAll={async (pin) => {
@@ -440,6 +457,11 @@ export function AccountFormatterView() {
             throw err;
           }
         }}
+      />
+
+      <LoadingOverlay
+        open={busyLabel !== null}
+        label={busyLabel || 'Guardando cuenta en agenda...'}
       />
     </div>
   );

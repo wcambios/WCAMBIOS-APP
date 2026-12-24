@@ -1,5 +1,5 @@
 import { formatDateTimeCL } from '@wcambios/domain';
-import { Button, IconButton, Modal, SectionCard, Spinner, triggerBlobDownload, useToast } from '@wcambios/ui';
+import { Button, IconButton, LoadingOverlay, Modal, SectionCard, Spinner, triggerBlobDownload, useToast } from '@wcambios/ui';
 import { Download, Image as ImageIcon, LockKeyhole, RefreshCw, Share2, Sparkles, ZoomIn } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PinModal } from '../../components/PinModal.tsx';
@@ -304,6 +304,7 @@ export function FlyersView() {
         open={pinOpen}
         onClose={() => setPinOpen(false)}
         loading={pinBusy || generating}
+        loadingLabel="Verificando PIN..."
         icon={<Sparkles className="h-4 w-4 shrink-0 text-accent" />}
         title="Autorizar Publicidades"
         description="Ingresa el PIN general de 6 dígitos para generar y guardar las 6 imágenes PNG."
@@ -320,6 +321,8 @@ export function FlyersView() {
           }
         }}
       />
+
+      <LoadingOverlay open={generating && !pinOpen} label="Generando y guardando 6 flyers PNG..." />
     </div>
   );
 }

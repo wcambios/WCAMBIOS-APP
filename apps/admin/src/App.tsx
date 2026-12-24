@@ -1,4 +1,4 @@
-import { AppHeader, Button, LaunchSplash, Modal, Spinner, ThemeProvider, ToastProvider, useToast } from '@wcambios/ui';
+import { AppHeader, Button, LaunchSplash, LoadingOverlay, Modal, Spinner, ThemeProvider, ToastProvider, useToast } from '@wcambios/ui';
 import {
   Activity,
   AlertTriangle,
@@ -68,6 +68,7 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const [logoSyncOpen, setLogoSyncOpen] = useState(false);
   const [logoBusy, setLogoBusy] = useState(false);
+  const [quickRefreshing, setQuickRefreshing] = useState(false);
   const [unstableWarnDismissed, setUnstableWarnDismissed] = useState(false);
 
   const isMoreActive =
@@ -88,11 +89,14 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
   };
 
   const handleQuickRefresh = async () => {
+    setQuickRefreshing(true);
     try {
       await refreshState(true);
       showToast('Panel sincronizado', 'success');
     } catch {
       showToast('No se pudo sincronizar el panel', 'error');
+    } finally {
+      setQuickRefreshing(false);
     }
   };
 
@@ -294,6 +298,7 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
       </Modal>
 
       <LogoSyncModal open={logoSyncOpen} onClose={() => setLogoSyncOpen(false)} onBusyChange={setLogoBusy} />
+      <LoadingOverlay open={quickRefreshing} label="Sincronizando datos con el servidor..." />
     </div>
   );
 }

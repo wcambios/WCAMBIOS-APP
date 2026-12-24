@@ -462,5 +462,66 @@ describe('@wcambios/domain parity tests', () => {
     expect(all5Eval.all5IndividualAfterTodaySync).toBe(true);
     expect(all5Eval.effectiveCalcSyncAt).toBe(all5Push);
     expect(all5Eval.individualCountrySyncAt).toEqual({});
+
+    // Acepta rango ampliado y 3 decimales reales en interlineado (0.5 a 3.5)
+    const fineLineHeightCamp = AdCampaignSchema.parse({
+      id: 'ad-fine-lineheight',
+      title: 'Interlineado 3 decimales',
+      format: '1:1',
+      layers: [
+        {
+          id: 'txt-lh',
+          type: 'text',
+          name: 'Línea',
+          text: 'Línea 1\nLínea 2',
+          x: 50.12,
+          y: 25.34,
+          fontSizePct: 5.45,
+          maxWidthPct: 81,
+          lineHeight: 1.043,
+        },
+      ],
+    });
+    if (fineLineHeightCamp.layers[0].type === 'text') {
+      expect(fineLineHeightCamp.layers[0].lineHeight).toBe(1.043);
+      expect(fineLineHeightCamp.layers[0].x).toBe(50.12);
+      expect(fineLineHeightCamp.layers[0].fontSizePct).toBe(5.45);
+    }
+
+    const minLineHeightCamp = AdCampaignSchema.parse({
+      id: 'ad-min-lh',
+      title: 'Min lineHeight',
+      format: '1:1',
+      layers: [
+        {
+          id: 'txt-min',
+          type: 'text',
+          name: 'Mín',
+          text: 'A\nB',
+          lineHeight: 0.5,
+        },
+      ],
+    });
+    if (minLineHeightCamp.layers[0].type === 'text') {
+      expect(minLineHeightCamp.layers[0].lineHeight).toBe(0.5);
+    }
+
+    const maxLineHeightCamp = AdCampaignSchema.parse({
+      id: 'ad-max-lh',
+      title: 'Max lineHeight',
+      format: '1:1',
+      layers: [
+        {
+          id: 'txt-max',
+          type: 'text',
+          name: 'Máx',
+          text: 'A\nB',
+          lineHeight: 3.5,
+        },
+      ],
+    });
+    if (maxLineHeightCamp.layers[0].type === 'text') {
+      expect(maxLineHeightCamp.layers[0].lineHeight).toBe(3.5);
+    }
   });
 });

@@ -7,7 +7,7 @@ import {
   sortRoutesForOrigin,
   type CountryCode,
 } from '@wcambios/domain';
-import { Button, CountryFlag, Modal, NumericInput, useToast } from '@wcambios/ui';
+import { Button, CountryFlag, LoadingOverlay, Modal, NumericInput, useToast } from '@wcambios/ui';
 import { Eraser, Send, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { PinModal } from '../../components/PinModal.tsx';
@@ -392,7 +392,13 @@ export function CountryMatrixModal({
             : 'Ingresa el PIN general para publicar en calculadora.'
         }
         loading={saving}
+        loadingLabel={`Publicando tasas de ${originCountry.name}...`}
         onConfirm={(pin) => handleSave(true, pin)}
+      />
+
+      <LoadingOverlay
+        open={saving && !pinModalOpen}
+        label={`Guardando borrador de ${originCountry.name}...`}
       />
     </Modal>
   );

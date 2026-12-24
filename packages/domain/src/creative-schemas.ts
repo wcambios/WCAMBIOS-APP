@@ -113,7 +113,7 @@ export const CreativeTextLayerSchema = z.object({
   shadowColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#000000'),
   shadowDirection: ShadowDirectionSchema.default('bc').optional(),
   shadowSize: z.number().min(0).max(20).default(2).optional(),
-  lineHeight: z.number().min(0.8).max(2.6).default(1.15),
+  lineHeight: z.number().min(0.5).max(3.5).default(1.15),
   letterSpacing: z.number().min(-5).max(30).default(0),
   maxWidthPct: z.number().min(10).max(100).default(90),
   outlineMode: TextOutlineModeSchema.default('auto').optional(),

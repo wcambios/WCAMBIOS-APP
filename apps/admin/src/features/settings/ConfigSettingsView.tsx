@@ -248,6 +248,9 @@ export function ConfigSettingsView() {
           if (!busy) setPinAction(null);
         }}
         loading={busy}
+        loadingLabel={
+          pinAction === 'reset' ? 'Restaurando logo original...' : 'Guardando nuevo logo en KV...'
+        }
         icon={<Settings className="h-4 w-4 shrink-0 text-accent" />}
         title={pinAction === 'reset' ? 'Restaurar Logo Original' : 'Guardar Logo en KV'}
         description={

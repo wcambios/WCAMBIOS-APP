@@ -22,16 +22,18 @@ import { NinePointDirectionGrid } from './SnapAnchorSelector.tsx';
 interface TextLayerStylePanelProps {
   layer: CreativeTextLayer;
   canvasBgColor?: string;
+  section?: 'all' | 'typography' | 'colors';
   onChangeLayer: (patch: Partial<CreativeTextLayer>) => void;
 }
 
 /**
  * Panel directo de estilos tipográficos y apariencia para la capa de texto activa:
- * ubicado en la columna derecha (PC fullscreen) o debajo del Zoom (Móvil / PC compacto).
+ * segmentable por pestañas (`typography` / `colors`) en Móvil y PC.
  */
 export function TextLayerStylePanel({
   layer,
   canvasBgColor = '#06154F',
+  section = 'all',
   onChangeLayer,
 }: TextLayerStylePanelProps) {
   const [compareOpen, setCompareOpen] = useState(false);
@@ -75,11 +77,15 @@ export function TextLayerStylePanel({
     },
   }));
 
+  const showTypography = section === 'all' || section === 'typography';
+  const showColors = section === 'all' || section === 'colors';
+
   return (
     <>
       <div className="space-y-2">
-        {/* Bloque 1: Tipografía, Alineación y Caja */}
-        <div className="space-y-2 rounded-md border border-subtle bg-input/70 p-2">
+        {showTypography && (
+          /* Bloque 1: Tipografía, Alineación y Caja */
+          <div className="space-y-2 rounded-md border border-subtle bg-input/70 p-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-muted uppercase">
               <Sliders className="h-3.5 w-3.5 text-accent" />
@@ -143,7 +149,7 @@ export function TextLayerStylePanel({
                     title={title}
                     onClick={() => onChangeLayer({ align: id as TextAlign })}
                     className={`flex min-h-[30px] cursor-pointer items-center justify-center rounded transition ${
-                      layer.align === id ? 'selected-subtle' : 'text-muted hover:text-primary'
+                      layer.align === id ? 'selected-subtle hover:opacity-85' : 'text-muted hover:text-primary'
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5" />
@@ -169,8 +175,9 @@ export function TextLayerStylePanel({
                 compact
                 min={0.8}
                 max={30}
-                step={0.5}
-                decimals={1}
+                step={0.01}
+                decimals={2}
+                minDecimals={2}
                 suffix="%"
                 ariaLabel="Tamaño de texto"
                 value={layer.fontSizePct}
@@ -183,7 +190,7 @@ export function TextLayerStylePanel({
                 compact
                 min={15}
                 max={100}
-                step={5}
+                step={1}
                 decimals={0}
                 suffix="%"
                 ariaLabel="Ancho máximo de texto"
@@ -212,7 +219,7 @@ export function TextLayerStylePanel({
                   type="button"
                   onClick={() => onChangeLayer({ outlineMode: opt.id })}
                   className={`min-h-[26px] cursor-pointer rounded text-[10px] font-bold transition ${
-                    currentMode === opt.id ? 'selected-subtle' : 'text-muted hover:text-primary'
+                    currentMode === opt.id ? 'selected-subtle hover:opacity-85' : 'text-muted hover:text-primary'
                   }`}
                 >
                   {opt.label}
@@ -221,9 +228,11 @@ export function TextLayerStylePanel({
             </div>
           </div>
         </div>
+        )}
 
-        {/* Bloque 2: Colores, Contorno y Espaciado */}
-        <div className="space-y-2 rounded-md border border-subtle bg-input/70 p-2">
+        {showColors && (
+          /* Bloque 2: Colores, Contorno y Espaciado */
+          <div className="space-y-2 rounded-md border border-subtle bg-input/70 p-2">
           <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-muted uppercase">
             <Palette className="h-3.5 w-3.5 text-accent" />
             <span>Colores, Contorno y Espaciado</span>
@@ -279,10 +288,12 @@ export function TextLayerStylePanel({
               <div className="mb-1 text-[10px] font-bold text-muted uppercase">Interlineado</div>
               <NumericInput
                 compact
-                min={0.8}
-                max={2.6}
-                step={0.05}
-                decimals={2}
+                min={0.5}
+                max={3.5}
+                step={0.01}
+                decimals={3}
+                minDecimals={2}
+                fineStepDecimals={3}
                 ariaLabel="Interlineado"
                 value={layer.lineHeight}
                 onChange={(next) => onChangeLayer({ lineHeight: next })}
@@ -360,6 +371,7 @@ export function TextLayerStylePanel({
             </div>
           </div>
         </div>
+        )}
       </div>
 
       <FontOutlineCompareModal

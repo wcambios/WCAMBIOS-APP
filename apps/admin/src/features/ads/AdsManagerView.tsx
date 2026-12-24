@@ -3,24 +3,34 @@ import {
   AD_ZOOM_CONTAINER_CLASS,
   Button,
   ConfirmModal,
-  DynamicLayerCanvasPreview,
   IconButton,
   Input,
+  LoadingOverlay,
   Modal,
   SectionCard,
+  UnifiedAdPreview,
   resolveAdAssetUrl,
   useToast,
 } from '@wcambios/ui';
 import { ArrowLeft, FilePlus2, Layers, LayoutTemplate, LockKeyhole, Megaphone, RotateCcw, Save } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PinModal } from '../../components/PinModal.tsx';
 import { useAdminData } from '../../context/AdminDataContext.tsx';
 import { API_BASE, adminApi } from '../../services/adminApi.ts';
 import { CreativeLayerStudio } from '../canvas-editor/CreativeLayerStudio.tsx';
 import { useAdminDynamicContext } from '../canvas-editor/useAdminDynamicContext.ts';
+import { useDesignHistory } from '../canvas-editor/useDesignHistory.ts';
 import type { PreparedImageAsset } from '../settings/imagePrep.ts';
 import { AdCampaignCard } from './AdCampaignCard.tsx';
+import {
+  clearAdDraftStorage,
+  loadAdDraftSnapshot,
+  loadPendingDraftAssets,
+  saveAdDraftSnapshot,
+  savePendingDraftAsset,
+  type PersistedAdDraft,
+} from './adDraftStorage.ts';
 
 function createBlankCampaign(sortOrder: number): AdCampaign {
   return {
@@ -67,14 +77,23 @@ export function AdsManagerView({ onBack }: AdsManagerViewProps) {
   const dynamicContext = useAdminDynamicContext();
   const { showToast } = useToast();
 
-  const [isDesktop, setIsDesktop] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 768 : false,
-  );
+  const initialDesktop = typeof window !== 'undefined' ? window.innerWidth >= 768 : false;
+  const restoredSnapshotRef = useRef<PersistedAdDraft | null | undefined>(undefined);
+  if (restoredSnapshotRef.current === undefined) {
+    restoredSnapshotRef.current = loadAdDraftSnapshot();
+  }
+  const initialRestored = restoredSnapshotRef.current;
+
+  const [isDesktop, setIsDesktop] = useState(initialDesktop);
   const [expanded, setExpanded] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 768 : false,
+    initialDesktop ? true : Boolean(initialRestored?.expandedMobile),
   );
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<AdCampaign>(() => createBlankCampaign(adCampaigns.length));
+  const [editingId, setEditingId] = useState<string | null>(() => initialRestored?.editingId ?? null);
+  const draftHistory = useDesignHistory<AdCampaign>(
+    initialRestored?.draft ?? createBlankCampaign(adCampaigns.length),
+  );
+  const draft = draftHistory.value;
+  const setDraft = draftHistory.commit;
   const [pendingAssets, setPendingAssets] = useState<Record<string, PreparedImageAsset>>({});
   const [createdModalOpen, setCreatedModalOpen] = useState(false);
   const [zoomPreview, setZoomPreview] = useState<AdCampaign | null>(null);
@@ -82,10 +101,61 @@ export function AdsManagerView({ onBack }: AdsManagerViewProps) {
   const [pinState, setPinState] = useState<AdsPinAction>(null);
   const [busy, setBusy] = useState(false);
 
+  const latestDraftMetaRef = useRef({ draft, editingId, expanded, isDesktop });
+  latestDraftMetaRef.current = { draft, editingId, expanded, isDesktop };
+
   useEffect(() => {
     const onResize = () => setIsDesktop(window.innerWidth >= 768);
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Recupera archivos locales pendientes desde IndexedDB al volver a montar el Gestor
+  useEffect(() => {
+    if (!restoredSnapshotRef.current) return;
+    let alive = true;
+    void loadPendingDraftAssets().then((assets) => {
+      if (!alive || Object.keys(assets).length === 0) return;
+      setPendingAssets(assets);
+    });
+    showToast('Borrador recuperado automáticamente', 'info');
+    return () => {
+      alive = false;
+    };
+  }, [showToast]);
+
+  // Autoguardado continuo (debounce + cambio de visibilidad PWA en móvil / cierre de pestaña)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      saveAdDraftSnapshot({
+        editingId,
+        draft,
+        expandedMobile: !isDesktop ? expanded : false,
+        savedAt: Date.now(),
+      });
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [draft, editingId, expanded, isDesktop]);
+
+  useEffect(() => {
+    const flushDraft = () => {
+      const curr = latestDraftMetaRef.current;
+      saveAdDraftSnapshot({
+        editingId: curr.editingId,
+        draft: curr.draft,
+        expandedMobile: !curr.isDesktop ? curr.expanded : false,
+        savedAt: Date.now(),
+      });
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushDraft();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', flushDraft);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', flushDraft);
+    };
   }, []);
 
   const clearPendingAssets = () => {
@@ -95,12 +165,47 @@ export function AdsManagerView({ onBack }: AdsManagerViewProps) {
 
   const resetToNew = (notify = false) => {
     clearPendingAssets();
+    void clearAdDraftStorage();
     setEditingId(null);
-    setDraft(createBlankCampaign(adCampaigns.length));
+    draftHistory.reset(createBlankCampaign(adCampaigns.length));
     if (notify) {
       showToast('Lienzo limpio para nueva publicidad', 'info');
     }
   };
+
+  // Atajos de teclado globales Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z cuando no se escribe en un campo ni hay modal abierto
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        if (draftHistory.canUndo) {
+          e.preventDefault();
+          draftHistory.undo();
+        }
+      } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+        if (draftHistory.canRedo) {
+          e.preventDefault();
+          draftHistory.redo();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [draftHistory]);
 
   const resolveLayerImageUrl = (assetKey: string, updatedAt: number, layerId?: string): string => {
     if (layerId && pendingAssets[layerId]?.previewUrl) {
@@ -111,8 +216,9 @@ export function AdsManagerView({ onBack }: AdsManagerViewProps) {
 
   const handleLoadIntoEditor = (camp: AdCampaign) => {
     clearPendingAssets();
+    void clearAdDraftStorage();
     setEditingId(camp.id);
-    setDraft({
+    draftHistory.reset({
       ...camp,
       grid: { ...camp.grid },
       layers: camp.layers.map((l) => ({ ...l })),
@@ -238,6 +344,16 @@ export function AdsManagerView({ onBack }: AdsManagerViewProps) {
   };
 
   // Botón Expandir / Contraer pantalla con los 2 SVGs exactos solicitados
+  const expandSvg = !expanded ? (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" className="h-3.5 w-3.5 fill-current">
+      <path d="M160-80v-80h640v80H160Zm320-120L320-360l56-56 64 62v-252l-64 62-56-56 160-160 160 160-56 56-64-62v252l64-62 56 56-160 160ZM160-800v-80h640v80H160Z" />
+    </svg>
+  ) : (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" className="h-3.5 w-3.5 fill-current">
+      <path d="M160-400v-80h640v80H160Zm0-120v-80h640v80H160ZM440-80v-128l-64 64-56-56 160-160 160 160-56 56-64-62v126h-80Zm40-560L320-800l56-56 64 64v-128h80v128l64-64 56 56-160 160Z" />
+    </svg>
+  );
+
   const expandCollapseBtn = (
     <IconButton
       variant="accentSoft"
@@ -247,17 +363,28 @@ export function AdsManagerView({ onBack }: AdsManagerViewProps) {
       onClick={() => setExpanded((v) => !v)}
       className="shrink-0"
     >
-      {!expanded ? (
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" className="h-4 w-4 fill-current">
-          <path d="M160-80v-80h640v80H160Zm320-120L320-360l56-56 64 62v-252l-64 62-56-56 160-160 160 160-56 56-64-62v252l64-62 56 56-160 160ZM160-800v-80h640v80H160Z" />
-        </svg>
-      ) : (
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" className="h-4 w-4 fill-current">
-          <path d="M160-400v-80h640v80H160Zm0-120v-80h640v80H160ZM440-80v-128l-64 64-56-56 160-160 160 160-56 56-64-62v126h-80Zm40-560L320-800l56-56 64 64v-128h80v128l64-64 56 56-160 160Z" />
-        </svg>
-      )}
+      {expandSvg}
     </IconButton>
   );
+
+  const expandCollapseToolbarBtn = (
+    <button
+      type="button"
+      title={expanded ? 'Contraer' : 'Expandir'}
+      aria-label={expanded ? 'Contraer pantalla' : 'Expandir pantalla'}
+      onClick={() => setExpanded((v) => !v)}
+      className="inline-flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded border border-accent-subtle bg-accent-soft text-accent shadow-btn transition hover:opacity-80 active:scale-95"
+    >
+      {expandSvg}
+    </button>
+  );
+
+  const historyActions = {
+    canUndo: draftHistory.canUndo,
+    canRedo: draftHistory.canRedo,
+    onUndo: draftHistory.undo,
+    onRedo: draftHistory.redo,
+  };
 
   const headerActionButtons = (
     <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end sm:gap-1.5">
@@ -310,7 +437,7 @@ export function AdsManagerView({ onBack }: AdsManagerViewProps) {
             className="text-xs font-bold"
           />
         </div>
-        {expandCollapseBtn}
+        {isDesktop && expandCollapseBtn}
       </div>
     </div>
   );
@@ -326,9 +453,9 @@ export function AdsManagerView({ onBack }: AdsManagerViewProps) {
           <button
             key={opt.value}
             type="button"
-            onClick={() => setDraft((prev) => ({ ...prev, format: opt.value }))}
+            onClick={() => setDraft((prev) => ({ ...prev, format: opt.value }), { immediate: true })}
             className={`min-h-[28px] cursor-pointer rounded px-1.5 text-[11px] font-bold transition ${
-              draft.format === opt.value ? 'selected-subtle shadow-btn' : 'text-muted hover:text-primary'
+              draft.format === opt.value ? 'selected-subtle shadow-btn hover:opacity-85' : 'text-muted hover:text-primary'
             }`}
           >
             {opt.label}
@@ -352,11 +479,9 @@ export function AdsManagerView({ onBack }: AdsManagerViewProps) {
       actions={headerActionButtons}
       hideHeader={hideMobileExpandedHeader}
       scrollableBody={!showFullscreenPortal}
-      className={
-        !showFullscreenPortal || useThreeColumns ? 'flex min-h-0 flex-1 flex-col' : ''
-      }
+      className="flex min-h-0 flex-1 flex-col overflow-hidden"
       bodyClassName={
-        useThreeColumns
+        showFullscreenPortal
           ? 'flex min-h-0 flex-1 flex-col overflow-hidden p-[5px] sm:p-2.5'
           : 'space-y-2.5'
       }
@@ -371,38 +496,58 @@ export function AdsManagerView({ onBack }: AdsManagerViewProps) {
           dynamicContext={dynamicContext}
           leftHeaderSlot={titleAndActionsBlock}
           rightHeaderSlot={formatSelectorBlock}
+          historyActions={historyActions}
           resolveImageUrl={resolveLayerImageUrl}
-          onChangeBgColor={(bgColor) => setDraft((prev) => ({ ...prev, bgColor }))}
-          onChangeGrid={(grid) => setDraft((prev) => ({ ...prev, grid }))}
-          onChangeLayers={(layers) => setDraft((prev) => ({ ...prev, layers }))}
-          onStageLocalAsset={(layerId, asset) =>
+          onChangeBgColor={(bgColor) => setDraft((prev) => ({ ...prev, bgColor }), { immediate: true })}
+          onChangeGrid={(grid) => setDraft((prev) => ({ ...prev, grid }), { immediate: true })}
+          onChangeLayers={(layers) =>
+            setDraft(
+              (prev) => ({ ...prev, layers }),
+              { immediate: layers.length !== draft.layers.length },
+            )
+          }
+          onStageLocalAsset={(layerId, asset) => {
+            void savePendingDraftAsset(layerId, asset);
             setPendingAssets((prev) => {
               if (prev[layerId]?.previewUrl) URL.revokeObjectURL(prev[layerId].previewUrl);
               return { ...prev, [layerId]: asset };
-            })
-          }
+            });
+          }}
         />
       ) : (
-        <div className="space-y-2.5">
-          {titleAndActionsBlock}
-          {formatSelectorBlock}
+        <div
+          className={
+            hideMobileExpandedHeader ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'space-y-2.5'
+          }
+        >
+          {!hideMobileExpandedHeader && titleAndActionsBlock}
+          {!hideMobileExpandedHeader && formatSelectorBlock}
           <CreativeLayerStudio
             layoutMode="stacked"
+            stackedFixedViewport={hideMobileExpandedHeader}
+            expandToggleSlot={!isDesktop ? expandCollapseToolbarBtn : undefined}
+            historyActions={historyActions}
             format={draft.format}
             bgColor={draft.bgColor}
             grid={draft.grid}
             layers={draft.layers}
             dynamicContext={dynamicContext}
             resolveImageUrl={resolveLayerImageUrl}
-            onChangeBgColor={(bgColor) => setDraft((prev) => ({ ...prev, bgColor }))}
-            onChangeGrid={(grid) => setDraft((prev) => ({ ...prev, grid }))}
-            onChangeLayers={(layers) => setDraft((prev) => ({ ...prev, layers }))}
-            onStageLocalAsset={(layerId, asset) =>
+            onChangeBgColor={(bgColor) => setDraft((prev) => ({ ...prev, bgColor }), { immediate: true })}
+            onChangeGrid={(grid) => setDraft((prev) => ({ ...prev, grid }), { immediate: true })}
+            onChangeLayers={(layers) =>
+              setDraft(
+                (prev) => ({ ...prev, layers }),
+                { immediate: layers.length !== draft.layers.length },
+              )
+            }
+            onStageLocalAsset={(layerId, asset) => {
+              void savePendingDraftAsset(layerId, asset);
               setPendingAssets((prev) => {
                 if (prev[layerId]?.previewUrl) URL.revokeObjectURL(prev[layerId].previewUrl);
                 return { ...prev, [layerId]: asset };
-              })
-            }
+              });
+            }}
           />
         </div>
       )}
@@ -412,11 +557,7 @@ export function AdsManagerView({ onBack }: AdsManagerViewProps) {
   const constructorContent =
     showFullscreenPortal && typeof document !== 'undefined'
       ? createPortal(
-          <div
-            className={`fixed inset-0 z-[90] bg-app p-[5px] sm:p-2 ${
-              useThreeColumns ? 'flex flex-col overflow-hidden' : 'block overflow-y-auto overscroll-contain'
-            }`}
-          >
+          <div className="fixed inset-0 z-[90] flex flex-col overflow-hidden bg-app p-[5px] sm:p-2">
             {editorCard}
           </div>,
           document.body,
@@ -499,12 +640,10 @@ export function AdsManagerView({ onBack }: AdsManagerViewProps) {
       >
         {zoomPreview && (
           <div className={AD_ZOOM_CONTAINER_CLASS[zoomPreview.format]}>
-            <DynamicLayerCanvasPreview
-              format={zoomPreview.format}
-              bgColor={zoomPreview.bgColor}
-              layers={zoomPreview.layers}
-              resolveImageUrl={(assetKey, updatedAt) => resolveAdAssetUrl(API_BASE, assetKey, updatedAt)}
+            <UnifiedAdPreview
+              campaign={zoomPreview}
               dynamicContext={dynamicContext}
+              apiBase={API_BASE}
               className="rounded-md border border-subtle"
             />
           </div>
@@ -535,6 +674,11 @@ export function AdsManagerView({ onBack }: AdsManagerViewProps) {
           setConfirmState(null);
           setPinState(next);
         }}
+      />
+
+      <LoadingOverlay
+        open={busy && pinState === null}
+        label="Actualizando publicidades..."
       />
 
       <PinModal

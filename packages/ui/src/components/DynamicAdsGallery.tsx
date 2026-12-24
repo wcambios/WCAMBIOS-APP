@@ -13,12 +13,12 @@ import { resolveAdAssetUrl } from '../brandLogo.ts';
 import { renderCompositionToBlob } from '../utils/compositeRenderer.ts';
 import { triggerBlobDownload } from '../utils/download.ts';
 import { Button } from './Button.tsx';
-import { DynamicLayerCanvasPreview } from './DynamicLayerCanvasPreview.tsx';
 import { IconButton } from './IconButton.tsx';
 import { Modal } from './Modal.tsx';
 import { SectionCard } from './SectionCard.tsx';
 import { LoadingOverlay } from './Spinner.tsx';
 import { useToast } from './ToastProvider.tsx';
+import { UnifiedAdPreview } from './UnifiedAdPreview.tsx';
 
 export const AD_FORMAT_DIMENSIONS: Record<AdCampaignFormat, { width: number; height: number; badge: string }> = {
   '1:1': { width: 1080, height: 1080, badge: '1:1' },
@@ -482,12 +482,12 @@ export function DynamicAdsGallery({
                       className="group relative flex h-full w-full cursor-pointer items-center justify-center"
                       title="Ampliar vista previa"
                     >
-                      <DynamicLayerCanvasPreview
-                        format={camp.format}
-                        bgColor={camp.bgColor}
-                        layers={camp.layers}
-                        resolveImageUrl={resolveUrl}
+                      <UnifiedAdPreview
+                        campaign={camp}
                         dynamicContext={dynamicContext}
+                        apiBase={apiBase}
+                        renderBlob={renderPngBlob}
+                        contextSignature={contextSignature}
                         className="max-h-full max-w-full"
                       />
                       <span className="absolute right-1.5 bottom-1.5 z-20 inline-flex items-center gap-1 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-bold text-white opacity-85 transition group-hover:opacity-100 sm:right-2 sm:bottom-2 sm:px-2 sm:py-1">
@@ -496,12 +496,12 @@ export function DynamicAdsGallery({
                     </button>
                   ) : (
                     <div className="relative flex h-full w-full items-center justify-center">
-                      <DynamicLayerCanvasPreview
-                        format={camp.format}
-                        bgColor={camp.bgColor}
-                        layers={camp.layers}
-                        resolveImageUrl={resolveUrl}
+                      <UnifiedAdPreview
+                        campaign={camp}
                         dynamicContext={dynamicContext}
+                        apiBase={apiBase}
+                        renderBlob={renderPngBlob}
+                        contextSignature={contextSignature}
                         className="max-h-full max-w-full"
                       />
                     </div>
@@ -566,12 +566,12 @@ export function DynamicAdsGallery({
       >
         {zoomCampaign && (
           <div className={AD_ZOOM_CONTAINER_CLASS[zoomCampaign.format]}>
-            <DynamicLayerCanvasPreview
-              format={zoomCampaign.format}
-              bgColor={zoomCampaign.bgColor}
-              layers={zoomCampaign.layers}
-              resolveImageUrl={resolveUrl}
+            <UnifiedAdPreview
+              campaign={zoomCampaign}
               dynamicContext={dynamicContext}
+              apiBase={apiBase}
+              renderBlob={renderPngBlob}
+              contextSignature={contextSignature}
               className="rounded-md border border-subtle"
             />
           </div>
