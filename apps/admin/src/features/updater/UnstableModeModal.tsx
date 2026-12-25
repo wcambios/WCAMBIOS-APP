@@ -134,7 +134,9 @@ export function UnstableModeModal({ open, onClose, unstable, onUpdated }: Unstab
 
       <PinModal
         open={pinMode !== null}
-        onClose={() => setPinMode(null)}
+        onClose={() => {
+          if (!loading) setPinMode(null);
+        }}
         icon={
           pinMode === 'deactivate' ? (
             <ShieldAlert className="h-4 w-4 shrink-0 text-rose-500" />

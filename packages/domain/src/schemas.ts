@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const CountryCodeSchema = z.enum(['CL', 'VE', 'CO', 'PE', 'AR', 'EC', 'US', 'PA', 'ES']);
 export const OperationModeSchema = z.enum(['SEND_ORIGIN', 'RECEIVE_USD', 'RECEIVE_DEST']);
 export const CalcRegimeSchema = z.enum(['VE_DUAL', 'STANDARD_FIAT', 'USD_INVERTED']);
+export const CalcModeSchema = z.enum(['MULTIPLY', 'DIVIDE']);
 
 export const PublicQuoteRequestSchema = z.object({
   originCode: CountryCodeSchema,
@@ -24,6 +25,21 @@ export const MatrixRouteInputSchema = z.object({
   individualProfitPct: z.number().min(0).max(0.99),
   decimals: z.number().int().min(0).max(8),
   manualRate: z.number().positive().nullable(),
+  calcMode: CalcModeSchema.optional(),
+});
+
+export const RouteCalcModeUpdateSchema = z.object({
+  calcMode: CalcModeSchema,
+});
+
+export const PartialSyncDecisionSchema = z.object({
+  code: CountryCodeSchema,
+  action: z.enum(['accept', 'keep_previous']),
+});
+
+export const PartialSyncResolveSchema = z.object({
+  pin: z.string().length(6),
+  decisions: z.array(PartialSyncDecisionSchema).min(1),
 });
 
 export const MatrixUpdatePayloadSchema = z.object({

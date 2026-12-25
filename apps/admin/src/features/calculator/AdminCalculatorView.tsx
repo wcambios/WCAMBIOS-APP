@@ -6,7 +6,9 @@ import {
   formatNumberEsCL,
   getAmountInputPrompt,
   getAvailableOperations,
+  getDefaultCalcMode,
   parseEsCLAmount,
+  resolveEffectiveRateUnitLabel,
   type CountryCode,
   type DollarRateType,
   type OperationMode,
@@ -134,6 +136,16 @@ export function AdminCalculatorView() {
 
   const quote = useMemo(() => {
     if (!activeRoute || appliedRate <= 0 || amountNum <= 0) return null;
+    const effectiveCalcMode =
+      activeRoute.published_rate !== null
+        ? (activeRoute.published_calc_mode ?? activeRoute.calc_mode ?? getDefaultCalcMode(destCode))
+        : (activeRoute.calc_mode ?? getDefaultCalcMode(destCode));
+    const effectiveRateUnitLabel = resolveEffectiveRateUnitLabel(
+      originCode,
+      destCode,
+      effectiveCalcMode,
+      activeRoute.rate_unit_label,
+    );
     return calculateExchangeQuote({
       originCode,
       destCode,
@@ -144,7 +156,8 @@ export function AdminCalculatorView() {
       officialDollar: destDollar?.official_rate ?? 1,
       euroDollar: destDollar?.euro_rate ?? 0,
       minAmountLabel: activeRoute.min_amount_label,
-      rateUnitLabel: activeRoute.rate_unit_label,
+      rateUnitLabel: effectiveRateUnitLabel,
+      calcMode: effectiveCalcMode,
     });
   }, [activeRoute, appliedRate, amountNum, originCode, destCode, mode, destDollar]);
 

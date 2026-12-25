@@ -3,20 +3,25 @@ import type {
   AdCampaign,
   BrandSplashConfig,
   BrandSplashLayoutUpdate,
+  CalcMode,
   CountryCode,
   MatrixUpdatePayload,
   UsdtPriceRow,
 } from '@wcambios/domain';
 import type {
+  BinanceDetailSource,
+  BinanceRunDetailSnapshot,
   CountryRow,
   ExchangeRouteRow,
   FlyersPayloadData,
   P2PHistoryBatchInfo,
   P2PHistoryRow,
   P2PSyncFailure,
+  PartialCountryInfo,
   ReferenceDollarRow,
   SavedAccountRow,
   SettingsPayload,
+  UnstableCronAlert,
   UnstableStatus,
 } from '../types/admin.ts';
 
@@ -138,12 +143,18 @@ export const adminApi = {
       brandSplash?: BrandSplashConfig;
       adCampaigns?: AdCampaign[];
       unstable: UnstableStatus;
+      unstableAlert?: UnstableCronAlert | null;
     }>('/api/admin/calculator-state'),
 
   updateMatrix: (originCode: CountryCode, payload: MatrixUpdatePayload) =>
     apiJson<{ ok: boolean; published: boolean; publishedAt: number | null; routes: ExchangeRouteRow[] }>(
       `/api/admin/updater/matrix/${originCode}`,
       { method: 'PUT', body: JSON.stringify(payload) },
+    ),
+  updateRouteCalcMode: (routeId: string, calcMode: CalcMode) =>
+    apiJson<{ ok: boolean; route: ExchangeRouteRow | null; routes: ExchangeRouteRow[] }>(
+      `/api/admin/updater/routes/${encodeURIComponent(routeId)}/calc-mode`,
+      { method: 'PATCH', body: JSON.stringify({ calcMode }) },
     ),
   publishAll: (pin: string) =>
     apiJson<{ ok: boolean; publishedAt: number; routes: ExchangeRouteRow[] }>('/api/admin/updater/publish', {
@@ -156,13 +167,18 @@ export const adminApi = {
       body: JSON.stringify({ pin }),
     }),
 
-  getBinanceHistory: (params?: { batchId?: string; date?: string } | string) => {
+  getBinanceHistory: (
+    params?: { batchId?: string; date?: string; startDate?: string; endDate?: string; mode?: 'cards' | 'table' } | string,
+  ) => {
     const query = new URLSearchParams();
     if (typeof params === 'string') {
       if (params) query.set('batchId', params);
     } else if (params) {
       if (params.batchId) query.set('batchId', params.batchId);
       if (params.date) query.set('date', params.date);
+      if (params.startDate) query.set('startDate', params.startDate);
+      if (params.endDate) query.set('endDate', params.endDate);
+      if (params.mode) query.set('mode', params.mode);
     }
     const qs = query.toString();
     return apiJson<{
@@ -173,11 +189,41 @@ export const adminApi = {
       lastSyncAt: string;
     }>(qs ? `/api/admin/binance/history?${qs}` : '/api/admin/binance/history');
   },
-  syncBinance: (pin: string) =>
-    apiJson<{ ok: boolean; history: P2PHistoryRow[]; countries: CountryRow[]; routes: ExchangeRouteRow[] }>(
-      '/api/admin/binance/sync',
-      { method: 'POST', body: JSON.stringify({ pin }) },
+  getBinanceDetail: (source: BinanceDetailSource) =>
+    apiJson<{ source: BinanceDetailSource; detail: BinanceRunDetailSnapshot | null }>(
+      `/api/admin/binance/detail?source=${source}`,
     ),
+  syncBinance: (pin: string) =>
+    apiJson<{
+      ok: boolean;
+      syncResult: {
+        batchId: string;
+        updatedCountries: number;
+        partialCountries: PartialCountryInfo[];
+        failures: P2PSyncFailure[];
+      };
+      detail: BinanceRunDetailSnapshot;
+      history: P2PHistoryRow[];
+      countries: CountryRow[];
+      routes: ExchangeRouteRow[];
+    }>('/api/admin/binance/sync', { method: 'POST', body: JSON.stringify({ pin }) }),
+  resolvePartialSync: (pin: string, decisions: Array<{ code: CountryCode; action: 'accept' | 'keep_previous' }>) =>
+    apiJson<{
+      ok: boolean;
+      appliedCountries: number;
+      detail: BinanceRunDetailSnapshot | null;
+      history: P2PHistoryRow[];
+      countries: CountryRow[];
+      routes: ExchangeRouteRow[];
+    }>('/api/admin/binance/sync/resolve-partial', {
+      method: 'POST',
+      body: JSON.stringify({ pin, decisions }),
+    }),
+  ackUnstableAlert: (alertId: string) =>
+    apiJson<{ ok: boolean; alertId: string }>('/api/admin/binance/unstable/alert-ack', {
+      method: 'POST',
+      body: JSON.stringify({ alertId }),
+    }),
   updateUsdtRows: (rows: UsdtPriceRow[]) =>
     apiJson<{ ok: boolean; countries: CountryRow[]; routes: ExchangeRouteRow[] }>('/api/admin/binance/usdt', {
       method: 'PUT',

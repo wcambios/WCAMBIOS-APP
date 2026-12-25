@@ -25,7 +25,9 @@ export default defineConfig({
         name: 'WCAMBIOS — Cotizador Oficial',
         short_name: 'WCAMBIOS',
         description: 'Cotizador oficial de envíos y remesas internacionales en tiempo real.',
-        theme_color: '#151B26',
+        // Sobrescribe el valor por defecto de vite-plugin-pwa (#42b883) para omitir theme_color en manifest.webmanifest
+        // y evitar que Android WebAPK congele la barra inferior en un solo color
+        theme_color: undefined,
         background_color: '#040d3a',
         display: 'standalone',
         orientation: 'portrait',

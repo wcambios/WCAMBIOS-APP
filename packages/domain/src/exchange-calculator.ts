@@ -1,4 +1,4 @@
-import { COUNTRIES, type CalcRegime, type CountryCode, type OperationMode } from './countries.ts';
+import { COUNTRIES, getDefaultCalcMode, type CalcMode, type CalcRegime, type CountryCode, type OperationMode } from './countries.ts';
 import { truncDecimals } from './formatters.ts';
 
 const DECIMALS = 2;
@@ -18,6 +18,7 @@ export interface QuoteInput {
   euroDollar?: number;
   minAmountLabel: string;
   rateUnitLabel: string;
+  calcMode?: CalcMode;
 }
 
 export interface QuoteVariant {
@@ -39,6 +40,7 @@ export interface QuoteResult {
   destCode: CountryCode;
   mode: OperationMode;
   calcRegime: CalcRegime;
+  calcMode: CalcMode;
   hasOfficialToggle: boolean;
   rate: number;
   parallelDollar: number;
@@ -77,10 +79,12 @@ function buildVeVariant(
   euroDollar: number,
   originCode: CountryCode,
   exactDestReceived = false,
+  isDivide = false,
 ): QuoteVariant {
   const amountReceived = exactDestReceived ? destAmountRaw : truncDecimals(destAmountRaw, DECIMALS);
   const amountReceivedPagoMovil = truncDecimals(destAmountRaw * PM_DISCOUNT, DECIMALS);
-  const amountToPayPagoMovilMessage = roundByOrigin(safeDiv(destAmountRaw * PM_SURCHARGE, rate), originCode);
+  const pmGross = destAmountRaw * PM_SURCHARGE;
+  const amountToPayPagoMovilMessage = roundByOrigin(isDivide ? pmGross * rate : safeDiv(pmGross, rate), originCode);
 
   return {
     amountToPay,
@@ -130,6 +134,10 @@ export function calculateExchangeQuote(input: QuoteInput): QuoteResult {
   const originMeta = COUNTRIES[originCode];
   const destMeta = COUNTRIES[destCode];
   const regime = destMeta.calcRegime;
+  const effectiveCalcMode: CalcMode = input.calcMode ?? getDefaultCalcMode(destCode);
+  const isDivide = effectiveCalcMode === 'DIVIDE';
+  const originToDest = (originAmt: number) => (isDivide ? safeDiv(originAmt, rate) : originAmt * rate);
+  const destToOrigin = (destAmt: number) => (isDivide ? destAmt * rate : safeDiv(destAmt, rate));
   const hasOfficialToggle = regime === 'VE_DUAL' && mode === 'RECEIVE_USD';
 
   let parallel: QuoteVariant = buildEmptyVariant();
@@ -138,18 +146,19 @@ export function calculateExchangeQuote(input: QuoteInput): QuoteResult {
 
   if (mode === 'SEND_ORIGIN') {
     if (regime === 'VE_DUAL') {
-      parallel = buildVeVariant(amount, amount * rate, rate, parallelDollar, officialDollar, euroDollar, originCode);
+      parallel = buildVeVariant(amount, originToDest(amount), rate, parallelDollar, officialDollar, euroDollar, originCode, false, isDivide);
     } else if (regime === 'STANDARD_FIAT') {
-      const received = truncDecimals(amount * rate, DECIMALS);
+      const destRaw = originToDest(amount);
+      const received = truncDecimals(destRaw, DECIMALS);
       parallel = {
         ...buildEmptyVariant(),
         amountToPay: amount,
         amountReceived: received,
-        eqUsdParallel: truncDecimals(safeDiv(amount * rate, parallelDollar), DECIMALS),
-        eqUsdOfficial: truncDecimals(safeDiv(amount * rate, officialDollar), DECIMALS),
+        eqUsdParallel: truncDecimals(safeDiv(destRaw, parallelDollar), DECIMALS),
+        eqUsdOfficial: truncDecimals(safeDiv(destRaw, officialDollar), DECIMALS),
       };
     } else {
-      const received = truncDecimals(safeDiv(amount, rate), DECIMALS);
+      const received = truncDecimals(originToDest(amount), DECIMALS);
       parallel = {
         ...buildEmptyVariant(),
         amountToPay: amount,
@@ -160,24 +169,24 @@ export function calculateExchangeQuote(input: QuoteInput): QuoteResult {
   } else if (mode === 'RECEIVE_USD') {
     if (regime === 'VE_DUAL') {
       const bsPar = amount * parallelDollar;
-      const payPar = roundByOrigin(safeDiv(bsPar, rate), originCode);
+      const payPar = roundByOrigin(destToOrigin(bsPar), originCode);
       parallel = {
-        ...buildVeVariant(payPar, bsPar, rate, parallelDollar, officialDollar, euroDollar, originCode),
+        ...buildVeVariant(payPar, bsPar, rate, parallelDollar, officialDollar, euroDollar, originCode, false, isDivide),
         eqUsdParallel: amount,
       };
 
       const bsOf = amount * officialDollar;
-      const payOf = roundByOrigin(safeDiv(bsOf, rate), originCode);
+      const payOf = roundByOrigin(destToOrigin(bsOf), originCode);
       official = {
-        ...buildVeVariant(payOf, bsOf, rate, parallelDollar, officialDollar, euroDollar, originCode),
+        ...buildVeVariant(payOf, bsOf, rate, parallelDollar, officialDollar, euroDollar, originCode, false, isDivide),
         eqUsdOfficial: amount,
       };
 
       if (euroDollar > 0) {
         const bsEur = amount * euroDollar;
-        const payEur = roundByOrigin(safeDiv(bsEur, rate), originCode);
+        const payEur = roundByOrigin(destToOrigin(bsEur), originCode);
         euro = {
-          ...buildVeVariant(payEur, bsEur, rate, parallelDollar, officialDollar, euroDollar, originCode),
+          ...buildVeVariant(payEur, bsEur, rate, parallelDollar, officialDollar, euroDollar, originCode, false, isDivide),
           eqUsdEuro: amount,
         };
       }
@@ -185,7 +194,7 @@ export function calculateExchangeQuote(input: QuoteInput): QuoteResult {
       const destRaw = amount * parallelDollar;
       parallel = {
         ...buildEmptyVariant(),
-        amountToPay: roundByOrigin(safeDiv(destRaw, rate), originCode),
+        amountToPay: roundByOrigin(destToOrigin(destRaw), originCode),
         amountReceived: truncDecimals(destRaw, DECIMALS),
         eqUsdParallel: amount,
         eqUsdOfficial: officialDollar > 0 ? truncDecimals(safeDiv(destRaw, officialDollar), DECIMALS) : 0,
@@ -193,18 +202,18 @@ export function calculateExchangeQuote(input: QuoteInput): QuoteResult {
     } else {
       parallel = {
         ...buildEmptyVariant(),
-        amountToPay: roundByOrigin(amount * rate, originCode),
+        amountToPay: roundByOrigin(destToOrigin(amount), originCode),
         amountReceived: amount,
       };
     }
   } else if (mode === 'RECEIVE_DEST') {
     if (regime === 'VE_DUAL') {
-      const pay = roundByOrigin(safeDiv(amount, rate), originCode);
-      parallel = buildVeVariant(pay, amount, rate, parallelDollar, officialDollar, euroDollar, originCode, true);
+      const pay = roundByOrigin(destToOrigin(amount), originCode);
+      parallel = buildVeVariant(pay, amount, rate, parallelDollar, officialDollar, euroDollar, originCode, true, isDivide);
     } else if (regime === 'STANDARD_FIAT') {
       parallel = {
         ...buildEmptyVariant(),
-        amountToPay: roundByOrigin(safeDiv(amount, rate), originCode),
+        amountToPay: roundByOrigin(destToOrigin(amount), originCode),
         amountReceived: amount,
         eqUsdParallel: truncDecimals(safeDiv(amount, parallelDollar), DECIMALS),
         eqUsdOfficial: officialDollar > 0 ? truncDecimals(safeDiv(amount, officialDollar), DECIMALS) : 0,
@@ -217,6 +226,7 @@ export function calculateExchangeQuote(input: QuoteInput): QuoteResult {
     destCode,
     mode,
     calcRegime: regime,
+    calcMode: effectiveCalcMode,
     hasOfficialToggle,
     rate,
     parallelDollar,

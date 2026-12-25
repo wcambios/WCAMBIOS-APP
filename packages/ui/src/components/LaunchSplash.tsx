@@ -50,12 +50,17 @@ export function LaunchSplash({
   useEffect(() => {
     if (phase !== 'enter' || !minElapsed || !ready) return;
     setPhase('exit');
+  }, [phase, minElapsed, ready]);
+
+  useEffect(() => {
+    if (phase !== 'exit') return;
+    // Temporizador separado para evitar que el cambio de phase cancele la salida y deje activeSplash bloqueado
     const doneTimer = window.setTimeout(() => {
       setPhase('done');
       setGlobalSplashActive(false);
     }, 380);
     return () => window.clearTimeout(doneTimer);
-  }, [phase, minElapsed, ready]);
+  }, [phase]);
 
   if (phase === 'done' || typeof document === 'undefined') return null;
 

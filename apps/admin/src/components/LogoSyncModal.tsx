@@ -145,7 +145,9 @@ export function LogoSyncModal({ open, onClose, onBusyChange }: LogoSyncModalProp
 
       <PinModal
         open={pinOpen}
-        onClose={() => setPinOpen(false)}
+        onClose={() => {
+          if (!busy) setPinOpen(false);
+        }}
         loading={busy}
         loadingLabel="Conectando con Binance P2P y recalculando tasas..."
         icon={<RefreshCw className="h-4 w-4 shrink-0 text-accent" />}

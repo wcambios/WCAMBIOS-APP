@@ -302,7 +302,9 @@ export function FlyersView() {
 
       <PinModal
         open={pinOpen}
-        onClose={() => setPinOpen(false)}
+        onClose={() => {
+          if (!pinBusy && !generating) setPinOpen(false);
+        }}
         loading={pinBusy || generating}
         loadingLabel="Verificando PIN..."
         icon={<Sparkles className="h-4 w-4 shrink-0 text-accent" />}
@@ -322,7 +324,10 @@ export function FlyersView() {
         }}
       />
 
-      <LoadingOverlay open={generating && !pinOpen} label="Generando y guardando 6 flyers PNG..." />
+      <LoadingOverlay
+        open={(generating && !pinOpen) || (loading && payload !== null)}
+        label={generating ? 'Generando y guardando 6 flyers PNG...' : 'Actualizando flyers clásicos...'}
+      />
     </div>
   );
 }

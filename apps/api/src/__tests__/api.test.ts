@@ -772,4 +772,108 @@ describe('WCAMBIOS API Worker', () => {
     expect(updatedCamp?.renderUpdatedAt).toBe(finJson.lastFlyersAt);
     expect(updatedCamp?.renderSizeBytes).toBe(1024);
   });
+
+  it('persists route calc_mode via PATCH /api/admin/updater/routes/:id/calc-mode without PIN', async () => {
+    const env = createEnv();
+    const loginRes = await worker.fetch(
+      new Request('http://localhost/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ masterKey: 'test-master-key' }),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    const { token } = (await loginRes.json()) as { token: string };
+
+    const badRes = await worker.fetch(
+      new Request('http://localhost/api/admin/updater/routes/CL_VE/calc-mode', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ calcMode: 'INVALID' }),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(badRes.status).toBe(400);
+
+    const noAuth = await worker.fetch(
+      new Request('http://localhost/api/admin/updater/routes/CL_VE/calc-mode', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ calcMode: 'DIVIDE' }),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(noAuth.status).toBe(401);
+
+    const okRes = await worker.fetch(
+      new Request('http://localhost/api/admin/updater/routes/CL_VE/calc-mode', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ calcMode: 'DIVIDE' }),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(okRes.status).toBe(200);
+    const okJson = (await okRes.json()) as { ok: boolean; route: { id: string } | null };
+    expect(okJson.ok).toBe(true);
+    expect(okJson.route?.id).toBe('CL_VE');
+  });
+
+  it('serves separated Binance detail KV endpoints and acknowledges unstable cron alert', async () => {
+    const env = createEnv();
+    const loginRes = await worker.fetch(
+      new Request('http://localhost/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ masterKey: 'test-master-key' }),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    const { token } = (await loginRes.json()) as { token: string };
+
+    const detailManual = await worker.fetch(
+      new Request('http://localhost/api/admin/binance/detail?source=manual', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(detailManual.status).toBe(200);
+    expect(((await detailManual.json()) as { source: string; detail: unknown }).source).toBe('manual');
+
+    const detailUnstable = await worker.fetch(
+      new Request('http://localhost/api/admin/binance/detail?source=unstable', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(detailUnstable.status).toBe(200);
+    expect(((await detailUnstable.json()) as { source: string; detail: unknown }).source).toBe('unstable');
+
+    const historyTableRes = await worker.fetch(
+      new Request('http://localhost/api/admin/binance/history?mode=table&startDate=01/12/2026&endDate=25/12/2026', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(historyTableRes.status).toBe(200);
+
+    const ackRes = await worker.fetch(
+      new Request('http://localhost/api/admin/binance/unstable/alert-ack', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ alertId: 'batch-123' }),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(ackRes.status).toBe(200);
+  });
 });

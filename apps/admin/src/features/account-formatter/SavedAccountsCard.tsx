@@ -173,6 +173,7 @@ export function SavedAccountsCard({
           if (!deletingAll) setPinDeleteAllOpen(false);
         }}
         loading={deletingAll}
+        loadingLabel="Borrando toda la agenda de cuentas..."
         icon={<Trash2 className="h-4 w-4 shrink-0 text-rose-500" />}
         title="Borrar Toda la Agenda"
         description="Se eliminarán TODAS las cuentas guardadas de la base de datos. Ingresa el PIN general de 6 dígitos para confirmar."

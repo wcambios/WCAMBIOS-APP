@@ -7,21 +7,29 @@ import {
   isSameChileDay,
   type CountryCode,
 } from '@wcambios/domain';
-import { Button, CountryFlag, ErrorDetailModal, SectionCard, useToast } from '@wcambios/ui';
-import { Activity, DollarSign, Eraser, History, LockKeyhole, RefreshCw, Send, SlidersHorizontal } from 'lucide-react';
-import { useState } from 'react';
+import { Button, CountryFlag, ErrorDetailModal, LoadingOverlay, SectionCard, useToast } from '@wcambios/ui';
+import { Activity, DollarSign, Eraser, FileSpreadsheet, History, LockKeyhole, RefreshCw, Send, SlidersHorizontal } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { PinModal } from '../../components/PinModal.tsx';
 import { useAdminData } from '../../context/AdminDataContext.tsx';
 import { adminApi } from '../../services/adminApi.ts';
+import type { BinanceDetailSource, PartialCountryInfo } from '../../types/admin.ts';
 import { buildSyncErrorState, isPinRejectedError, type SyncErrorState } from '../../utils/syncError.ts';
+import { BinanceDetailModal } from './BinanceDetailModal.tsx';
 import { BinanceHistoryModal } from './BinanceHistoryModal.tsx';
 import { CountryMatrixModal } from './CountryMatrixModal.tsx';
+import { PartialSyncResolutionModal } from './PartialSyncResolutionModal.tsx';
 import { UnstableModeModal } from './UnstableModeModal.tsx';
 import { UsdtPricesModal } from './UsdtPricesModal.tsx';
 
 type PinAction = 'sync' | 'publish' | 'clearManual' | null;
 
-export function UpdaterView() {
+interface UpdaterViewProps {
+  openDetailRequest?: BinanceDetailSource | null;
+  onConsumeDetailRequest?: () => void;
+}
+
+export function UpdaterView({ openDetailRequest = null, onConsumeDetailRequest }: UpdaterViewProps) {
   const {
     countries,
     routes,
@@ -41,11 +49,28 @@ export function UpdaterView() {
   const [selectedOrigin, setSelectedOrigin] = useState<CountryCode | null>(null);
   const [usdtOpen, setUsdtOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailSource, setDetailSource] = useState<BinanceDetailSource>('manual');
   const [unstableOpen, setUnstableOpen] = useState(false);
   const [pinAction, setPinAction] = useState<PinAction>(null);
   const [pinBusy, setPinBusy] = useState(false);
   const [syncError, setSyncError] = useState<SyncErrorState | null>(null);
   const [historyRefreshVersion, setHistoryRefreshVersion] = useState(0);
+  const [detailRefreshVersion, setDetailRefreshVersion] = useState(0);
+  const [partialState, setPartialState] = useState<{
+    updatedCount: number;
+    countries: PartialCountryInfo[];
+  } | null>(null);
+  const [partialBusy, setPartialBusy] = useState(false);
+  // PIN solo en memoria mientras el modal de resolución parcial está abierto (nunca en localStorage)
+  const partialPinRef = useRef<string>('');
+
+  useEffect(() => {
+    if (!openDetailRequest) return;
+    setDetailSource(openDetailRequest);
+    setDetailOpen(true);
+    onConsumeDetailRequest?.();
+  }, [openDetailRequest, onConsumeDetailRequest]);
 
   const syncDoneToday = isSameChileDay(lastP2PSyncAt);
   const calcSyncState = evaluateCalculatorSyncState({
@@ -69,9 +94,23 @@ export function UpdaterView() {
         const res = await adminApi.syncBinance(pin);
         setCountries(res.countries);
         setRoutes(res.routes);
-        await refreshState();
+        await refreshState(true);
         setHistoryRefreshVersion((v) => v + 1);
-        showToast('Binance P2P sincronizado y borrador recalculado', 'success');
+        setDetailRefreshVersion((v) => v + 1);
+        const partials = res.syncResult?.partialCountries || [];
+        if (partials.length > 0) {
+          partialPinRef.current = pin;
+          setPartialState({
+            updatedCount: res.syncResult.updatedCountries,
+            countries: partials,
+          });
+          showToast(
+            `${res.syncResult.updatedCountries} países actualizados; ${partials.length} con muestra incompleta`,
+            'info',
+          );
+        } else {
+          showToast('Binance P2P sincronizado y borrador recalculado', 'success');
+        }
       } else if (pinAction === 'publish') {
         const res = await adminApi.publishAll(pin);
         setRoutes(res.routes);
@@ -130,18 +169,32 @@ export function UpdaterView() {
           </div>
         }
         actions={
-          <Button
-            variant={unstable.active ? 'success' : 'secondary'}
-            onClick={() => setUnstableOpen(true)}
-            title="Activa sincronización y publicación automática cada 5-30 min (con PIN)"
-            className={`text-xs ${
-              unstable.active ? 'btn-tone-success btn-fx-conic btn-fx-shimmer btn-fx-combo-shimmer-breathe' : 'text-muted'
-            }`}
-          >
-            <Activity className="h-4 w-4" />
-            <span>{unstable.active ? `Inestable ON (${unstable.intervalMinutes}m)` : 'Tasas Inestables'}</span>
-            <LockKeyhole className="h-3 w-3 opacity-75" />
-          </Button>
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            <Button
+              variant={syncDoneToday ? 'secondary' : 'danger'}
+              onClick={() => setPinAction('sync')}
+              title="Consulta Binance P2P para todos los países y recalcula borradores (con PIN)"
+              className={`text-xs ${
+                !syncDoneToday ? 'btn-tone-danger btn-fx-conic btn-fx-shimmer btn-fx-combo-shimmer-breathe' : ''
+              }`}
+            >
+              <RefreshCw className={`h-4 w-4 ${syncDoneToday ? 'text-accent' : 'text-white'}`} />
+              <span>Sync Binance</span>
+              <LockKeyhole className="h-3 w-3 opacity-70" />
+            </Button>
+            <Button
+              variant={unstable.active ? 'success' : 'secondary'}
+              onClick={() => setUnstableOpen(true)}
+              title="Activa sincronización y publicación automática cada 5-30 min (con PIN)"
+              className={`text-xs ${
+                unstable.active ? 'btn-tone-success btn-fx-conic btn-fx-shimmer btn-fx-combo-shimmer-breathe' : 'text-muted'
+              }`}
+            >
+              <Activity className="h-4 w-4" />
+              <span>{unstable.active ? `Inestable ON (${unstable.intervalMinutes}m)` : 'Tasas Inestables'}</span>
+              <LockKeyhole className="h-3 w-3 opacity-75" />
+            </Button>
+          </div>
         }
         footer={
           <Button
@@ -162,16 +215,16 @@ export function UpdaterView() {
       >
         <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-2">
           <Button
-            variant={syncDoneToday ? 'secondary' : 'danger'}
-            onClick={() => setPinAction('sync')}
-            title="Consulta Binance P2P para todos los países y recalcula borradores (con PIN)"
-            className={`text-xs ${
-              !syncDoneToday ? 'btn-tone-danger btn-fx-conic btn-fx-shimmer btn-fx-combo-shimmer-breathe' : ''
-            }`}
+            variant="secondary"
+            onClick={() => {
+              setDetailSource('manual');
+              setDetailOpen(true);
+            }}
+            title="Muestra las últimas 10 compras y 10 ventas capturadas (estilo BD BINANCE)"
+            className="text-xs"
           >
-            <RefreshCw className={`h-4 w-4 ${syncDoneToday ? 'text-accent' : 'text-white'}`} />
-            <span>Sync Binance</span>
-            <LockKeyhole className="h-3 w-3 opacity-70" />
+            <FileSpreadsheet className="h-4 w-4 text-accent" />
+            Detalle Binance
           </Button>
           <Button
             variant="secondary"
@@ -304,8 +357,51 @@ export function UpdaterView() {
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
         refreshVersion={historyRefreshVersion}
-        onRequestSync={() => {
-          setPinAction('sync');
+      />
+
+      <BinanceDetailModal
+        open={detailOpen}
+        onClose={() => setDetailOpen(false)}
+        initialSource={detailSource}
+        refreshVersion={detailRefreshVersion}
+      />
+
+      <PartialSyncResolutionModal
+        open={partialState !== null}
+        onClose={() => {
+          partialPinRef.current = '';
+          setPartialState(null);
+        }}
+        updatedCount={partialState?.updatedCount ?? 0}
+        partialCountries={partialState?.countries ?? []}
+        loading={partialBusy}
+        onResolve={async (decisions) => {
+          const pin = partialPinRef.current;
+          if (!pin) {
+            setPartialState(null);
+            return;
+          }
+          setPartialBusy(true);
+          try {
+            const res = await adminApi.resolvePartialSync(pin, decisions);
+            setCountries(res.countries);
+            setRoutes(res.routes);
+            await refreshState(true);
+            setHistoryRefreshVersion((v) => v + 1);
+            setDetailRefreshVersion((v) => v + 1);
+            partialPinRef.current = '';
+            setPartialState(null);
+            showToast(
+              res.appliedCountries > 0
+                ? `${res.appliedCountries} país${res.appliedCountries === 1 ? '' : 'es'} parcial${res.appliedCountries === 1 ? '' : 'es'} aplicado${res.appliedCountries === 1 ? '' : 's'}`
+                : 'Se conservaron los valores anteriores en los países incompletos',
+              'success',
+            );
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Error aplicando decisiones', 'error');
+          } finally {
+            setPartialBusy(false);
+          }
         }}
       />
 
@@ -318,7 +414,9 @@ export function UpdaterView() {
 
       <PinModal
         open={pinAction !== null}
-        onClose={() => setPinAction(null)}
+        onClose={() => {
+          if (!pinBusy) setPinAction(null);
+        }}
         loading={pinBusy}
         loadingLabel={
           pinAction === 'sync'
@@ -361,6 +459,11 @@ export function UpdaterView() {
           setSyncError(null);
           setPinAction('sync');
         }}
+      />
+
+      <LoadingOverlay
+        open={pinBusy && pinAction === null}
+        label="Ejecutando operación y actualizando tasas..."
       />
     </div>
   );

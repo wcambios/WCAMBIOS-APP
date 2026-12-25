@@ -1,4 +1,4 @@
-import type { CountryCode, MobileRechargePlan } from '@wcambios/domain';
+import type { CalcMode, CountryCode, MobileRechargePlan } from '@wcambios/domain';
 
 export type AdminTab =
   | 'calculator'
@@ -46,6 +46,8 @@ export interface ExchangeRouteRow {
   dest_code: CountryCode;
   individual_profit_pct: number;
   decimals: number;
+  calc_mode?: CalcMode;
+  published_calc_mode?: CalcMode;
   auto_rate: number | null;
   manual_rate: number | null;
   draft_rate: number | null;
@@ -91,6 +93,89 @@ export interface UnstableStatus {
   lastRun: number;
   activatedAt: number;
   deactivatedAt: number;
+}
+
+export interface UnstableCronAlert {
+  alertId: string;
+  timestamp: string;
+  createdAt: number;
+  reason: string;
+  items: P2PSyncFailure[];
+}
+
+export type BinanceDetailSource = 'manual' | 'unstable';
+
+export interface BinanceAdDetailRow {
+  position: number;
+  countryCode: CountryCode;
+  side: 'BUY' | 'SELL';
+  price: number;
+  surplusAmount: number;
+  asset: string;
+  nickName: string;
+  tradeMethods: string;
+  isMerchant: boolean;
+  minSingleTransAmount: number;
+  maxSingleTransAmount: number;
+  fiatUnit: string;
+  equivalentUsd: number;
+  diffFromPrev: number | null;
+  isOutlier: boolean;
+}
+
+export interface BinanceCountryDetailSnapshot {
+  code: CountryCode;
+  name: string;
+  fiat: string;
+  minSendAmount: number;
+  p2pPages: number;
+  p2pSigma: number;
+  p2pDecimals: number;
+  buyPrev: number | null;
+  buyNew: number | null;
+  buyCandidateAvg: number | null;
+  buySampleCount: number;
+  buyOutliers: number[];
+  buyError?: string;
+  sellPrev: number | null;
+  sellNew: number | null;
+  sellCandidateAvg: number | null;
+  sellSampleCount: number;
+  sellOutliers: number[];
+  sellError?: string;
+  status: 'complete' | 'partial' | 'accepted_partial' | 'kept_previous';
+  buyAds: BinanceAdDetailRow[];
+  sellAds: BinanceAdDetailRow[];
+}
+
+export interface BinanceRunDetailSnapshot {
+  source: BinanceDetailSource;
+  batchId: string;
+  startedAt: string;
+  finishedAt: string;
+  durationSec: number;
+  createdAt: number;
+  prevTimestamp: string;
+  countries: BinanceCountryDetailSnapshot[];
+}
+
+export interface PartialCountryInfo {
+  code: CountryCode;
+  name: string;
+  fiat: string;
+  buySampleCount: number;
+  sellSampleCount: number;
+  buyRequired: number;
+  sellRequired: number;
+  buyPrev: number | null;
+  sellPrev: number | null;
+  buyCandidateAvg: number | null;
+  sellCandidateAvg: number | null;
+  buyOutliers: number[];
+  sellOutliers: number[];
+  buyError?: string;
+  sellError?: string;
+  canAccept: boolean;
 }
 
 export interface P2PHistoryRow {

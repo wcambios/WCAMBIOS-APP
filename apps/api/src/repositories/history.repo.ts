@@ -67,6 +67,26 @@ export async function getP2PHistoryBatchesByDate(
   return res.results || [];
 }
 
+export async function getP2PHistoryBatchesByDateRange(
+  db: D1Database,
+  startMs: number,
+  endMs: number,
+  limit = 300,
+): Promise<P2PHistoryBatchInfo[]> {
+  const res = await db
+    .prepare(
+      `SELECT batch_id, MAX(new_timestamp) AS new_timestamp, MAX(created_at) AS created_at
+       FROM p2p_history
+       WHERE created_at >= ? AND created_at <= ?
+       GROUP BY batch_id
+       ORDER BY created_at DESC, MAX(id) DESC
+       LIMIT ?`,
+    )
+    .bind(startMs, endMs, limit)
+    .all<P2PHistoryBatchInfo>();
+  return res.results || [];
+}
+
 export async function getP2PHistoryDates(db: D1Database): Promise<string[]> {
   const res = await db
     .prepare(
@@ -84,6 +104,26 @@ export async function getP2PHistoryByBatch(db: D1Database, batchId: string): Pro
   const res = await db
     .prepare('SELECT * FROM p2p_history WHERE batch_id = ? ORDER BY id ASC')
     .bind(batchId)
+    .all<P2PHistoryRow>();
+  return res.results || [];
+}
+
+export async function getP2PHistoryByDateRange(
+  db: D1Database,
+  startMs: number,
+  endMs: number,
+): Promise<P2PHistoryRow[]> {
+  const res = await db
+    .prepare('SELECT * FROM p2p_history WHERE created_at >= ? AND created_at <= ? ORDER BY created_at ASC, id ASC')
+    .bind(startMs, endMs)
+    .all<P2PHistoryRow>();
+  return res.results || [];
+}
+
+export async function getAllP2PHistoryOrdered(db: D1Database, limit = 1600): Promise<P2PHistoryRow[]> {
+  const res = await db
+    .prepare('SELECT * FROM p2p_history ORDER BY created_at ASC, id ASC LIMIT ?')
+    .bind(limit)
     .all<P2PHistoryRow>();
   return res.results || [];
 }

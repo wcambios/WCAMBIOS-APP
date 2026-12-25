@@ -55,7 +55,7 @@ describe('@wcambios/domain parity tests', () => {
     expect(res.effectiveProfitPct).toBeCloseTo(0.060802, 5);
   });
 
-  it('computes TASA FINAL inverted route with ROUNDUP 0 decimals from CL and 3 decimals from PE', () => {
+  it('computes TASA FINAL inverted route using row decimals with ROUNDUP directly on autoRate', () => {
     const clToUs = calculateRouteMetrics({
       originCode: 'CL',
       destCode: 'US',
@@ -67,8 +67,22 @@ describe('@wcambios/domain parity tests', () => {
       decimals: 2,
       manualRate: null,
     });
-    // 250000 / ((250000 / 1059.43) * 0.94 * 0.995) = 1132.716... -> trunc 2 = 1132.71 -> roundup 0 = 1133
-    expect(clToUs.draftRate).toBe(1133);
+    // 250000 / ((250000 / 1059.43) * 0.94 * 0.995) = 1132.716... -> roundup 2 = 1132.72
+    expect(clToUs.draftRate).toBe(1132.72);
+
+    const clToUsZeroDec = calculateRouteMetrics({
+      originCode: 'CL',
+      destCode: 'US',
+      originMinSend: 250000,
+      originUsdtBuy: 1059.43,
+      destUsdtSell: 0.995,
+      generalProfitPct: null,
+      individualProfitPct: 0.06,
+      decimals: 0,
+      manualRate: null,
+    });
+    // 1132.716... -> roundup 0 = 1133
+    expect(clToUsZeroDec.draftRate).toBe(1133);
 
     const peToUs = calculateRouteMetrics({
       originCode: 'PE',
@@ -81,8 +95,44 @@ describe('@wcambios/domain parity tests', () => {
       decimals: 3,
       manualRate: null,
     });
-    // 3.536 / (0.94 * 0.995) = 3.780605... -> trunc 3 = 3.780 -> roundup 3 = 3.780
-    expect(peToUs.draftRate).toBe(3.78);
+    // 3.536 / (0.94 * 0.995) = 3.780605... -> roundup 3 = 3.781
+    expect(peToUs.draftRate).toBe(3.781);
+
+    // Ruta normalmente multiplicada (CL_VE) cambiada a modo DIVIDE usa ROUNDUP con los decimales de la fila
+    const clToVeDivide = calculateRouteMetrics({
+      originCode: 'CL',
+      destCode: 'VE',
+      originMinSend: 250000,
+      originUsdtBuy: 1059.43,
+      destUsdtSell: 1075,
+      generalProfitPct: null,
+      individualProfitPct: 0.06,
+      decimals: 3,
+      manualRate: null,
+      calcMode: 'DIVIDE',
+    });
+    // 1 / 0.953814787... = 1.0484215... -> roundup 3 = 1.049
+    expect(clToVeDivide.autoRate).toBeCloseTo(1.0484215, 5);
+    expect(clToVeDivide.draftRate).toBe(1.049);
+
+    // Quote en modo DIVIDE sobre VE_DUAL invierte multiplicaciones/divisiones y recargo Pago Móvil 0,3%
+    const quoteVeDivide = calculateExchangeQuote({
+      originCode: 'CL',
+      destCode: 'VE',
+      mode: 'SEND_ORIGIN',
+      amount: 100000,
+      rate: 1.05,
+      parallelDollar: 1000,
+      officialDollar: 900,
+      minAmountLabel: '10.000 CLP',
+      rateUnitLabel: 'Pesos Chilenos x Bolívar',
+      calcMode: 'DIVIDE',
+    });
+    expect(quoteVeDivide.calcMode).toBe('DIVIDE');
+    // 100000 / 1.05 = 95238.0952...
+    expect(quoteVeDivide.parallel.amountReceived).toBe(95238.09);
+    // Pago Móvil 0,3%: ceil(95238.0952... * 1.003 * 1.05) = ceil(100300) = 100300
+    expect(quoteVeDivide.parallel.amountToPayPagoMovilMessage).toBe(100300);
   });
 
   it('computes Z-Score filtered average matching BD BINANCE', () => {

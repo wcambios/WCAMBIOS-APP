@@ -4,7 +4,9 @@ import {
   CountryCodeSchema,
   MatrixUpdatePayloadSchema,
   PinBodySchema,
+  RouteCalcModeUpdateSchema,
   calculateRouteMetrics,
+  getDefaultCalcMode,
 } from '@wcambios/domain';
 import { requireAdminAuth } from '../middlewares/master-auth.ts';
 import { verifyCountryCalculatorPin, verifyGeneralPin } from '../middlewares/pin-guard.ts';
@@ -58,6 +60,16 @@ ratesRoutes.get('/calculator-state', async (c) => {
       activatedAt: Number(states.unstable_activated_at) || 0,
       deactivatedAt: Number(states.unstable_deactivated_at) || 0,
     },
+    unstableAlert: (() => {
+      try {
+        if (!states.unstable_last_alert) return null;
+        const parsed = JSON.parse(states.unstable_last_alert) as { alertId?: string };
+        if (!parsed?.alertId || parsed.alertId === states.unstable_alert_ack_id) return null;
+        return parsed;
+      } catch {
+        return null;
+      }
+    })(),
   });
 });
 
@@ -127,6 +139,7 @@ ratesRoutes.put('/updater/matrix/:originCode', async (c) => {
             individualProfitPct: inp.individualProfitPct,
             decimals: inp.decimals,
             manualRate: inp.manualRate,
+            calcMode: inp.calcMode ?? current.calc_mode ?? getDefaultCalcMode(current.dest_code),
           })
         : {
             autoRate: current.auto_rate,
@@ -134,12 +147,15 @@ ratesRoutes.put('/updater/matrix/:originCode', async (c) => {
             effectiveProfitPct: current.effective_profit_pct,
           };
 
+    const nextCalcMode = inp.calcMode ?? current.calc_mode ?? getDefaultCalcMode(current.dest_code);
+
     statements.push(
       c.env.DB
         .prepare(
           `UPDATE exchange_routes SET
             individual_profit_pct = ?,
             decimals = ?,
+            calc_mode = ?,
             manual_rate = ?,
             auto_rate = ?,
             draft_rate = ?,
@@ -150,6 +166,7 @@ ratesRoutes.put('/updater/matrix/:originCode', async (c) => {
         .bind(
           inp.individualProfitPct,
           inp.decimals,
+          nextCalcMode,
           inp.manualRate,
           metrics.autoRate,
           metrics.draftRate,
@@ -173,6 +190,70 @@ ratesRoutes.put('/updater/matrix/:originCode', async (c) => {
     published: publishToCalculator,
     publishedAt: snapshot?.publishedAt ?? null,
     routes: updatedRoutes,
+  });
+});
+
+// Persiste al instante el tipo de cálculo (× / ÷) en borrador, limpia Tasa Manual y recalcula solo esa ruta
+ratesRoutes.patch('/updater/routes/:id/calc-mode', async (c) => {
+  const routeId = c.req.param('id').trim();
+  const body = await c.req.json().catch(() => null);
+  const parsed = RouteCalcModeUpdateSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: 'Modo de cálculo inválido' }, 400);
+  }
+
+  const [countries, existingRoutes] = await Promise.all([getAllCountries(c.env.DB), getAllRoutes(c.env.DB)]);
+  const current = existingRoutes.find((r) => r.id === routeId);
+  if (!current) {
+    return c.json({ error: 'Ruta no encontrada' }, 404);
+  }
+
+  const countryMap = new Map(countries.map((row) => [row.code, row]));
+  const originCountry = countryMap.get(current.origin_code);
+  const destCountry = countryMap.get(current.dest_code);
+  const nextCalcMode = parsed.data.calcMode;
+  const now = Date.now();
+
+  const metrics =
+    originCountry?.usdt_buy_price && destCountry?.usdt_sell_price
+      ? calculateRouteMetrics({
+          originCode: current.origin_code,
+          destCode: current.dest_code,
+          originMinSend: originCountry.min_send_amount,
+          originUsdtBuy: originCountry.usdt_buy_price,
+          destUsdtSell: destCountry.usdt_sell_price,
+          generalProfitPct: originCountry.general_profit_pct,
+          individualProfitPct: current.individual_profit_pct,
+          decimals: current.decimals,
+          manualRate: null,
+          calcMode: nextCalcMode,
+        })
+      : {
+          autoRate: current.auto_rate,
+          draftRate: null,
+          effectiveProfitPct: current.effective_profit_pct,
+        };
+
+  await c.env.DB
+    .prepare(
+      `UPDATE exchange_routes SET
+        calc_mode = ?,
+        manual_rate = NULL,
+        auto_rate = ?,
+        draft_rate = ?,
+        effective_profit_pct = ?,
+        updated_at = ?
+      WHERE id = ?`,
+    )
+    .bind(nextCalcMode, metrics.autoRate, metrics.draftRate, metrics.effectiveProfitPct, now, routeId)
+    .run();
+
+  const routes = await getAllRoutes(c.env.DB);
+  const updatedRoute = routes.find((r) => r.id === routeId) ?? null;
+  return c.json({
+    ok: true,
+    route: updatedRoute,
+    routes,
   });
 });
 

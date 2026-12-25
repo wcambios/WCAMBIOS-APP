@@ -687,6 +687,13 @@ export function AdsManagerView({ onBack }: AdsManagerViewProps) {
           if (!busy) setPinState(null);
         }}
         loading={busy}
+        loadingLabel={
+          pinState?.type === 'delete'
+            ? 'Eliminando publicidad y sus recursos en KV...'
+            : pinState?.type === 'restore-defaults'
+              ? 'Restaurando las 6 publicidades nativas...'
+              : 'Subiendo imágenes y guardando publicidad en KV...'
+        }
         icon={<Megaphone className="h-4 w-4 shrink-0 text-accent" />}
         title={
           pinState?.type === 'delete'

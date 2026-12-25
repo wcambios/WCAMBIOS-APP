@@ -62,7 +62,7 @@ function loadSavedTab(): AdminTab {
 }
 
 function AdminShell({ onLogout }: { onLogout: () => void }) {
-  const { countries, lastPublishedAt, unstable, loading, reloading, refreshState } = useAdminData();
+  const { countries, lastPublishedAt, unstable, unstableAlert, setUnstableAlert, loading, reloading, refreshState } = useAdminData();
   const { showToast } = useToast();
   const [tab, setTab] = useState<AdminTab>(loadSavedTab);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -70,6 +70,29 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
   const [logoBusy, setLogoBusy] = useState(false);
   const [quickRefreshing, setQuickRefreshing] = useState(false);
   const [unstableWarnDismissed, setUnstableWarnDismissed] = useState(false);
+  const [openDetailReq, setOpenDetailReq] = useState<'manual' | 'unstable' | null>(null);
+  const [ackingAlert, setAckingAlert] = useState(false);
+
+  const handleAckUnstableAlert = async (openDetail: boolean) => {
+    if (!unstableAlert) return;
+    setAckingAlert(true);
+    try {
+      await adminApi.ackUnstableAlert(unstableAlert.alertId);
+      setUnstableAlert(null);
+      if (openDetail) {
+        selectTab('updater');
+        setOpenDetailReq('unstable');
+      }
+    } catch {
+      setUnstableAlert(null);
+      if (openDetail) {
+        selectTab('updater');
+        setOpenDetailReq('unstable');
+      }
+    } finally {
+      setAckingAlert(false);
+    }
+  };
 
   const isMoreActive =
     tab === 'daily-rates' ||
@@ -173,7 +196,12 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
         ) : (
           <>
             {tab === 'calculator' && <AdminCalculatorView />}
-            {tab === 'updater' && <UpdaterView />}
+            {tab === 'updater' && (
+              <UpdaterView
+                openDetailRequest={openDetailReq}
+                onConsumeDetailRequest={() => setOpenDetailReq(null)}
+              />
+            )}
             {tab === 'flyers' && <ActiveAdsPublicView onOpenManager={() => selectTab('ads-manager')} />}
             {tab === 'ads-manager' && <AdsManagerView onBack={() => selectTab('flyers')} />}
             {tab === 'classic-flyers' && <FlyersView />}
@@ -299,6 +327,60 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
 
       <LogoSyncModal open={logoSyncOpen} onClose={() => setLogoSyncOpen(false)} onBusyChange={setLogoBusy} />
       <LoadingOverlay open={quickRefreshing} label="Sincronizando datos con el servidor..." />
+
+      {unstableAlert && (
+        <Modal
+          open
+          onClose={() => void handleAckUnstableAlert(false)}
+          icon={<AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />}
+          title="Alerta del Cron Tasas Inestables"
+          maxWidthClass="max-w-md"
+          footer={
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="secondary"
+                disabled={ackingAlert}
+                onClick={() => void handleAckUnstableAlert(false)}
+                className="text-xs"
+              >
+                Entendido
+              </Button>
+              <Button
+                disabled={ackingAlert}
+                onClick={() => void handleAckUnstableAlert(true)}
+                className="text-xs"
+              >
+                Ver Detalle Binance
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-2.5 text-xs">
+            <div className="rounded border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-amber-700 dark:text-amber-300">
+              <div className="font-bold">Incidencia detectada: {unstableAlert.timestamp}</div>
+              <p className="mt-1">{unstableAlert.reason}</p>
+            </div>
+            <div className="space-y-1">
+              {unstableAlert.items.map((item, idx) => (
+                <div
+                  key={`${item.code}-${item.side}-${idx}`}
+                  className="flex items-center justify-between gap-2 rounded border border-subtle bg-input px-2.5 py-1.5 tabular-nums"
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold text-primary">
+                      {item.name} ({item.code}) · {item.side}
+                    </div>
+                    <div className="truncate text-[11px] text-muted">{item.reason}</div>
+                  </div>
+                  <span className="shrink-0 rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-500">
+                    {item.found}/{item.required}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

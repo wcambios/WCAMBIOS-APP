@@ -1,5 +1,7 @@
 import {
   calculateMobileRechargeCLP,
+  getDefaultCalcMode,
+  resolveEffectiveRateUnitLabel,
   type CountryCode,
   type DynamicAdsContext,
 } from '@wcambios/domain';
@@ -24,15 +26,26 @@ export function buildDynamicAdsContext(params: {
     adsUpdatedAt: Math.max(adsUpdatedAt || 0, lastPublishedAt || 0) || Date.now(),
     routes: routes
       .filter((r) => r.dest_code !== 'ES')
-      .map((r) => ({
-        originCode: r.origin_code,
-        destCode: r.dest_code,
-        rate: r.published_rate ?? r.draft_rate ?? 0,
-        decimals: r.decimals,
-        minAmountLabel: r.min_amount_label,
-        rateUnitLabel: r.rate_unit_label,
-        isDraft: r.published_rate === null,
-      })),
+      .map((r) => {
+        const effectiveCalcMode =
+          r.published_rate !== null
+            ? (r.published_calc_mode ?? r.calc_mode ?? getDefaultCalcMode(r.dest_code))
+            : (r.calc_mode ?? getDefaultCalcMode(r.dest_code));
+        return {
+          originCode: r.origin_code,
+          destCode: r.dest_code,
+          rate: r.published_rate ?? r.draft_rate ?? 0,
+          decimals: r.decimals,
+          minAmountLabel: r.min_amount_label,
+          rateUnitLabel: resolveEffectiveRateUnitLabel(
+            r.origin_code,
+            r.dest_code,
+            effectiveCalcMode,
+            r.rate_unit_label,
+          ),
+          isDraft: r.published_rate === null,
+        };
+      }),
     referenceDollars: referenceDollars.map((d) => ({
       countryCode: d.country_code,
       parallelRate: d.parallel_rate,

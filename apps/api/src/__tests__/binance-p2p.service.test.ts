@@ -548,4 +548,79 @@ describe('syncBinanceP2P strict parity and anti-429', () => {
     expect(recordedUpdates.some((u) => u.args.includes('BCV (Web)'))).toBe(true);
     expect(recordedUpdates.some((u) => u.args.includes('Euro BCV (Web)'))).toBe(true);
   });
+
+  it('supports partial sync updating 10/10 countries, isolating manual vs unstable KV detail, and tagging outliers by index', async () => {
+    const kvStore = new Map<string, string>();
+    const kv = {
+      get: async (k: string, t?: string) => {
+        const v = kvStore.get(k) ?? null;
+        if (v === null) return null;
+        return t === 'json' ? JSON.parse(v) : v;
+      },
+      put: async (k: string, v: string) => {
+        kvStore.set(k, v);
+      },
+      delete: async (k: string) => {
+        kvStore.delete(k);
+      },
+    } as unknown as KVNamespace;
+
+    const mockDb = createMockDb([
+      makeCountry({ code: 'CL', name: 'CHILE', currency_code: 'CLP', min_send_amount: 250000, p2p_pages: 2 }),
+      makeCountry({ code: 'US', name: 'EEUU', currency_code: 'USD', min_send_amount: 50, p2p_pages: 2, p2p_pay_types: 'Zelle' }),
+    ]);
+
+    const fetchFn = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body || '{}')) as { fiat: string; tradeType: string };
+      if (body.fiat === 'USD' && body.tradeType === 'BUY') {
+        // 4 válidos por página x 2 páginas = 8 (< 10)
+        return new Response(JSON.stringify({ code: '000000', data: makeAds(4, 1.05, 0.001) }), { status: 200 });
+      }
+      if (body.fiat === 'CLP') {
+        return new Response(
+          JSON.stringify({
+            code: '000000',
+            data: [...makeAds(1, 1090, 0, 10000, 5000000, 5000), ...makeAds(11, 1000, 0.5, 10000, 5000000, 5000)],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ code: '000000', data: makeAds(12, 1.01, -0.001) }), { status: 200 });
+    }) as typeof fetch;
+
+    const manualRes = await syncBinanceP2P(mockDb.db, {
+      interCountryDelayMs: 0,
+      retryBaseDelayMs: 0,
+      fetchFn,
+      kv,
+      source: 'manual',
+      allowPartial: true,
+    });
+
+    expect(manualRes.updatedCountries).toBe(1);
+    expect(manualRes.partialCountries).toHaveLength(1);
+    expect(manualRes.partialCountries[0]).toMatchObject({ code: 'US', buySampleCount: 8, canAccept: true });
+    expect(mockDb.getBatchCalls()).toBe(1);
+    expect(kvStore.has('BINANCE_LAST_DETAIL:manual')).toBe(true);
+    expect(kvStore.has('BINANCE_LAST_DETAIL:unstable')).toBe(false);
+
+    const clDetail = manualRes.detail.countries.find((c) => c.code === 'CL')!;
+    expect(clDetail.buyAds[0].isOutlier).toBe(true);
+    expect(clDetail.buyAds[0].diffFromPrev).toBeNull();
+    expect(clDetail.buyAds[1].diffFromPrev).toBe(90);
+
+    // Una corrida unstable no sobrescribe la clave manual
+    await syncBinanceP2P(mockDb.db, {
+      interCountryDelayMs: 0,
+      retryBaseDelayMs: 0,
+      fetchFn,
+      kv,
+      source: 'unstable',
+      allowPartial: true,
+    });
+    expect(kvStore.has('BINANCE_LAST_DETAIL:manual')).toBe(true);
+    expect(kvStore.has('BINANCE_LAST_DETAIL:unstable')).toBe(true);
+    expect(JSON.parse(kvStore.get('BINANCE_LAST_DETAIL:manual')!).source).toBe('manual');
+    expect(JSON.parse(kvStore.get('BINANCE_LAST_DETAIL:unstable')!).source).toBe('unstable');
+  });
 });

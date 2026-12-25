@@ -1,5 +1,6 @@
 export type CountryCode = 'CL' | 'VE' | 'CO' | 'PE' | 'AR' | 'EC' | 'US' | 'PA' | 'ES';
 export type CalcRegime = 'VE_DUAL' | 'STANDARD_FIAT' | 'USD_INVERTED';
+export type CalcMode = 'MULTIPLY' | 'DIVIDE';
 export type OperationMode = 'SEND_ORIGIN' | 'RECEIVE_USD' | 'RECEIVE_DEST';
 
 export interface CountryMetadata {
@@ -12,7 +13,6 @@ export interface CountryMetadata {
   calcRegime: CalcRegime;
   operationalBanks: string;
   ceilToIntegerOnPay: boolean;
-  invertedRoundUpDecimals: 0 | 3;
 }
 
 export const COUNTRIES: Record<CountryCode, CountryMetadata> = {
@@ -26,7 +26,6 @@ export const COUNTRIES: Record<CountryCode, CountryMetadata> = {
     calcRegime: 'STANDARD_FIAT',
     operationalBanks: 'Recibes por Estado, Santander, BCI, Falabella, Banco de Chile y todos los bancos.',
     ceilToIntegerOnPay: true,
-    invertedRoundUpDecimals: 0,
   },
   VE: {
     code: 'VE',
@@ -38,7 +37,6 @@ export const COUNTRIES: Record<CountryCode, CountryMetadata> = {
     calcRegime: 'VE_DUAL',
     operationalBanks: 'Recibes por Banesco, Venezuela, Mercantil, Provincial, Pago Móvil y todos los bancos.',
     ceilToIntegerOnPay: false,
-    invertedRoundUpDecimals: 0,
   },
   CO: {
     code: 'CO',
@@ -50,7 +48,6 @@ export const COUNTRIES: Record<CountryCode, CountryMetadata> = {
     calcRegime: 'STANDARD_FIAT',
     operationalBanks: 'Recibes por Bancolombia y Nequi.',
     ceilToIntegerOnPay: true,
-    invertedRoundUpDecimals: 0,
   },
   PE: {
     code: 'PE',
@@ -62,7 +59,6 @@ export const COUNTRIES: Record<CountryCode, CountryMetadata> = {
     calcRegime: 'STANDARD_FIAT',
     operationalBanks: 'Recibes por BCP, Yape y Plin.',
     ceilToIntegerOnPay: false,
-    invertedRoundUpDecimals: 3,
   },
   AR: {
     code: 'AR',
@@ -74,7 +70,6 @@ export const COUNTRIES: Record<CountryCode, CountryMetadata> = {
     calcRegime: 'STANDARD_FIAT',
     operationalBanks: 'Recibes por Brubank, Santander, BBVA, Banco Nacional y todos los bancos.',
     ceilToIntegerOnPay: true,
-    invertedRoundUpDecimals: 0,
   },
   EC: {
     code: 'EC',
@@ -86,7 +81,6 @@ export const COUNTRIES: Record<CountryCode, CountryMetadata> = {
     calcRegime: 'USD_INVERTED',
     operationalBanks: 'Recibes por Pichincha y Guayaquil.',
     ceilToIntegerOnPay: false,
-    invertedRoundUpDecimals: 3,
   },
   US: {
     code: 'US',
@@ -98,7 +92,6 @@ export const COUNTRIES: Record<CountryCode, CountryMetadata> = {
     calcRegime: 'USD_INVERTED',
     operationalBanks: 'Recibes por Zelle.',
     ceilToIntegerOnPay: false,
-    invertedRoundUpDecimals: 3,
   },
   PA: {
     code: 'PA',
@@ -110,7 +103,6 @@ export const COUNTRIES: Record<CountryCode, CountryMetadata> = {
     calcRegime: 'USD_INVERTED',
     operationalBanks: 'Recibes por Banesco Panamá, General, Scotiabank.',
     ceilToIntegerOnPay: false,
-    invertedRoundUpDecimals: 3,
   },
   ES: {
     code: 'ES',
@@ -122,7 +114,6 @@ export const COUNTRIES: Record<CountryCode, CountryMetadata> = {
     calcRegime: 'USD_INVERTED',
     operationalBanks: 'Transferencia SEPA / Bizum.',
     ceilToIntegerOnPay: false,
-    invertedRoundUpDecimals: 3,
   },
 };
 
@@ -205,4 +196,40 @@ export function getAvailableOperations(originCode: CountryCode, destCode: Countr
     { mode: 'RECEIVE_USD', label: 'Recibir Dólares' },
     { mode: 'RECEIVE_DEST', label: `Recibir ${dest.currencyLabel}` },
   ];
+}
+
+const SINGULAR_CURRENCY_LABEL: Record<CountryCode, string> = {
+  CL: 'Peso Chileno',
+  VE: 'Bolívar',
+  CO: 'Peso Colombiano',
+  PE: 'Sol',
+  AR: 'Peso Argentino',
+  EC: 'Dólar',
+  US: 'Dólar',
+  PA: 'PAB',
+  ES: 'Euro',
+};
+
+export function getDefaultCalcMode(destCode: CountryCode): CalcMode {
+  return COUNTRIES[destCode]?.calcRegime === 'USD_INVERTED' ? 'DIVIDE' : 'MULTIPLY';
+}
+
+/** Devuelve la etiqueta de unidad coherente con el modo de cálculo (MULTIPLY / DIVIDE) de la ruta. */
+export function resolveEffectiveRateUnitLabel(
+  originCode: CountryCode,
+  destCode: CountryCode,
+  calcMode: CalcMode | null | undefined,
+  fallbackLabel: string,
+): string {
+  const effectiveMode = calcMode ?? getDefaultCalcMode(destCode);
+  if (effectiveMode === getDefaultCalcMode(destCode)) {
+    return fallbackLabel;
+  }
+  const originMeta = COUNTRIES[originCode];
+  const destMeta = COUNTRIES[destCode];
+  if (!originMeta || !destMeta) return fallbackLabel;
+  if (effectiveMode === 'DIVIDE') {
+    return `${originMeta.currencyLabel} x ${SINGULAR_CURRENCY_LABEL[destCode]}`;
+  }
+  return `${destMeta.currencyLabel} x ${SINGULAR_CURRENCY_LABEL[originCode]}`;
 }

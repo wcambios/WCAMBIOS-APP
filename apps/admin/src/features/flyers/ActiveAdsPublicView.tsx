@@ -1,5 +1,5 @@
 import { isSameChileDay } from '@wcambios/domain';
-import { DynamicAdsGallery, useToast } from '@wcambios/ui';
+import { DynamicAdsGallery, LoadingOverlay, useToast } from '@wcambios/ui';
 import { Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { PinModal } from '../../components/PinModal.tsx';
@@ -31,6 +31,7 @@ export function ActiveAdsPublicView({ onOpenManager }: ActiveAdsPublicViewProps)
   const { showToast } = useToast();
   const [pinOpen, setPinOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const visibleCampaigns = useMemo(
     () =>
@@ -74,8 +75,13 @@ export function ActiveAdsPublicView({ onOpenManager }: ActiveAdsPublicViewProps)
         needsDailyGenerate={needsDailyGenerate}
         lastFlyersAt={lastFlyersAt}
         onRefresh={async () => {
-          await refreshState(true);
-          showToast('Tasas y publicidades actualizadas', 'success');
+          setRefreshing(true);
+          try {
+            await refreshState(true);
+            showToast('Tasas y publicidades actualizadas', 'success');
+          } finally {
+            setRefreshing(false);
+          }
         }}
         onOpenManager={onOpenManager}
         onRequestGenerateAndSaveAll={() => setPinOpen(true)}
@@ -87,11 +93,20 @@ export function ActiveAdsPublicView({ onOpenManager }: ActiveAdsPublicViewProps)
           if (!busy) setPinOpen(false);
         }}
         loading={busy}
-        loadingLabel="Renderizando PNGs paralelos y publicando en KV..."
+        loadingLabel="Verificando PIN..."
         icon={<Sparkles className="h-4 w-4 shrink-0 text-accent" />}
         title="Autorizar Publicidades"
         description={`Ingresa el PIN general de 6 dígitos para generar y guardar en KV los PNGs actuales (${visibleCampaigns.length} activos).`}
         onConfirm={handleGenerateAndSaveAll}
+      />
+
+      <LoadingOverlay
+        open={(busy && !pinOpen) || refreshing}
+        label={
+          busy
+            ? 'Renderizando PNGs paralelos y publicando en KV...'
+            : 'Actualizando tasas y publicidades...'
+        }
       />
     </>
   );

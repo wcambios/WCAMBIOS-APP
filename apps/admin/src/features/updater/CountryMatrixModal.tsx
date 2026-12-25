@@ -3,13 +3,15 @@ import {
   calculateRouteMetrics,
   formatNumberEsCL,
   formatValueForEsCLInput,
+  getDefaultCalcMode,
   parseEsCLNumber,
   sortRoutesForOrigin,
+  type CalcMode,
   type CountryCode,
 } from '@wcambios/domain';
-import { Button, CountryFlag, LoadingOverlay, Modal, NumericInput, useToast } from '@wcambios/ui';
-import { Eraser, Send, SlidersHorizontal } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Button, ConfirmModal, CountryFlag, LoadingOverlay, Modal, NumericInput, useToast } from '@wcambios/ui';
+import { ArrowLeftRight, Eraser, Send, SlidersHorizontal } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PinModal } from '../../components/PinModal.tsx';
 import { adminApi } from '../../services/adminApi.ts';
 import type { CountryRow, ExchangeRouteRow } from '../../types/admin.ts';
@@ -43,6 +45,8 @@ interface EditableRoute {
   dest_code: CountryCode;
   individualProfitPctText: string;
   decimals: number;
+  calcMode: CalcMode;
+  publishedCalcMode: CalcMode;
   manualRateText: string;
   published_rate: number | null;
 }
@@ -58,26 +62,40 @@ export function CountryMatrixModal({
   const [generalProfitText, setGeneralProfitText] = useState('');
   const [rows, setRows] = useState<EditableRoute[]>([]);
   const [saving, setSaving] = useState(false);
+  const [togglingRouteId, setTogglingRouteId] = useState<string | null>(null);
+  const [pendingModeRow, setPendingModeRow] = useState<EditableRoute | null>(null);
   const [pinModalOpen, setPinModalOpen] = useState(false);
+  const skipNextRouteSyncRef = useRef(false);
 
   const countryMap = useMemo(() => new Map(countries.map((c) => [c.code, c])), [countries]);
   const originCountry = originCode ? countryMap.get(originCode) : undefined;
 
   useEffect(() => {
     if (!originCode) return;
+    if (skipNextRouteSyncRef.current) {
+      skipNextRouteSyncRef.current = false;
+      return;
+    }
     const g = countryMap.get(originCode)?.general_profit_pct;
     setGeneralProfitText(g !== null && g !== undefined ? formatValueForEsCLInput(g * 100, 4) : '');
     const sorted = sortRoutesForOrigin(
       originCode,
       routes.filter((r) => r.origin_code === originCode && r.dest_code !== 'ES'),
-    ).map((r) => ({
-      id: r.id,
-      dest_code: r.dest_code,
-      individualProfitPctText: formatValueForEsCLInput(r.individual_profit_pct * 100, 2),
-      decimals: r.decimals,
-      manualRateText: r.manual_rate !== null ? formatValueForEsCLInput(r.manual_rate, 8) : '',
-      published_rate: r.published_rate,
-    }));
+    ).map((r) => {
+      const defaultMode = getDefaultCalcMode(r.dest_code);
+      const calcMode = r.calc_mode ?? defaultMode;
+      const publishedCalcMode = r.published_calc_mode ?? calcMode;
+      return {
+        id: r.id,
+        dest_code: r.dest_code,
+        individualProfitPctText: formatValueForEsCLInput(r.individual_profit_pct * 100, 2),
+        decimals: r.decimals,
+        calcMode,
+        publishedCalcMode,
+        manualRateText: r.manual_rate !== null ? formatValueForEsCLInput(r.manual_rate, 8) : '',
+        published_rate: r.published_rate,
+      };
+    });
     setRows(sorted);
   }, [originCode, routes, countryMap]);
 
@@ -98,11 +116,41 @@ export function CountryMatrixModal({
         individualProfitPct: Math.max(0, Math.min(0.99, indiv / 100)),
         decimals: Math.max(0, Math.min(8, Math.trunc(r.decimals))),
         manualRate: manual !== null && manual > 0 ? manual : null,
+        calcMode: r.calcMode,
       };
     }),
     publishToCalculator,
     pin,
   });
+
+  const confirmToggleCalcMode = async () => {
+    if (!pendingModeRow) return;
+    const row = pendingModeRow;
+    const nextMode: CalcMode = row.calcMode === 'MULTIPLY' ? 'DIVIDE' : 'MULTIPLY';
+    const hadManual = (parseEsCLNumber(row.manualRateText) ?? 0) > 0;
+    const destName = countryMap.get(row.dest_code)?.name || row.dest_code;
+    setTogglingRouteId(row.id);
+    try {
+      const res = await adminApi.updateRouteCalcMode(row.id, nextMode);
+      // Preserva borradores editados en otras filas al sincronizar rutas globales en segundo plano
+      skipNextRouteSyncRef.current = true;
+      setRows((prev) =>
+        prev.map((item) => (item.id === row.id ? { ...item, calcMode: nextMode, manualRateText: '' } : item)),
+      );
+      onUpdated(res.routes, originCountry.general_profit_pct, false);
+      setPendingModeRow(null);
+      showToast(
+        `${originCountry.name} → ${destName}: ${nextMode === 'DIVIDE' ? 'Dividir (÷)' : 'Multiplicar (×)'} guardado${
+          hadManual ? ' (Tasa Manual limpiada)' : ''
+        }`,
+        'success',
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'No se pudo cambiar el tipo de cálculo', 'error');
+    } finally {
+      setTogglingRouteId(null);
+    }
+  };
 
   const handleSave = async (publishToCalculator: boolean, pin?: string) => {
     setSaving(true);
@@ -250,14 +298,16 @@ export function CountryMatrixModal({
                     individualProfitPct: indivNum / 100,
                     decimals: r.decimals,
                     manualRate: manualParsed,
+                    calcMode: r.calcMode,
                   })
                 : null;
 
             const isPendingPublish =
-              metrics?.draftRate !== null &&
-              metrics?.draftRate !== undefined &&
-              r.published_rate !== null &&
-              Math.abs(metrics.draftRate - r.published_rate) > 1e-8;
+              (metrics?.draftRate !== null &&
+                metrics?.draftRate !== undefined &&
+                r.published_rate !== null &&
+                Math.abs(metrics.draftRate - r.published_rate) > 1e-8) ||
+              r.calcMode !== r.publishedCalcMode;
 
             return (
               <div
@@ -314,8 +364,8 @@ export function CountryMatrixModal({
                     </span>
                   </div>
 
-                  {/* Fila % Indiv. + Decimales + Tasa Manual (NumericInput unificado con X y flechas) */}
-                  <div className="grid grid-cols-[1.15fr_0.95fr_1.9fr] items-end gap-1.5 sm:grid-cols-4 sm:gap-2">
+                  {/* Fila % Indiv. + Decimales + Modo (× / ÷) + Tasa Manual */}
+                  <div className="grid grid-cols-[1.05fr_0.9fr_auto_1.55fr] items-end gap-1.5 sm:grid-cols-[1fr_0.85fr_auto_1.6fr] sm:gap-2">
                     <div className="text-[11px] text-muted">
                       <div className="mb-1 whitespace-nowrap">% Indiv. {generalProfitDecimal !== null ? '(Gral.)' : ''}</div>
                       <NumericInput
@@ -356,7 +406,28 @@ export function CountryMatrixModal({
                         }
                       />
                     </div>
-                    <div className="sm:col-span-2 text-[11px] text-muted">
+                    <div className="text-[11px] text-muted">
+                      <div className="mb-1 text-center whitespace-nowrap">Modo</div>
+                      <button
+                        type="button"
+                        disabled={saving || togglingRouteId !== null}
+                        onClick={() => setPendingModeRow(r)}
+                        title={
+                          r.calcMode === 'DIVIDE'
+                            ? 'Dividir (÷) — Clic para cambiar a Multiplicar (×)'
+                            : 'Multiplicar (×) — Clic para cambiar a Dividir (÷)'
+                        }
+                        aria-label={`Tipo de cálculo ${r.dest_code}: ${r.calcMode === 'DIVIDE' ? 'Dividir' : 'Multiplicar'}`}
+                        className={`flex h-[36px] w-[36px] cursor-pointer items-center justify-center rounded-md border text-base font-extrabold leading-none shadow-btn transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 ${
+                          r.calcMode === 'DIVIDE'
+                            ? 'border-accent-subtle bg-accent-soft text-accent hover:opacity-90'
+                            : 'border-control bg-button-secondary text-primary hover:border-accent-subtle hover:bg-accent-soft hover:text-accent'
+                        }`}
+                      >
+                        {togglingRouteId === r.id ? '…' : r.calcMode === 'DIVIDE' ? '÷' : '×'}
+                      </button>
+                    </div>
+                    <div className="text-[11px] text-muted">
                       <div className="mb-1">Tasa Manual</div>
                       <NumericInput
                         mode="es-CL"
@@ -397,9 +468,88 @@ export function CountryMatrixModal({
       />
 
       <LoadingOverlay
-        open={saving && !pinModalOpen}
-        label={`Guardando borrador de ${originCountry.name}...`}
+        open={(saving && !pinModalOpen) || togglingRouteId !== null}
+        label={
+          togglingRouteId !== null
+            ? 'Guardando modo de cálculo y recalculando ruta...'
+            : `Guardando borrador de ${originCountry.name}...`
+        }
       />
+
+      {pendingModeRow && (() => {
+        const dest = countryMap.get(pendingModeRow.dest_code);
+        const nextMode: CalcMode = pendingModeRow.calcMode === 'MULTIPLY' ? 'DIVIDE' : 'MULTIPLY';
+        const hadManual = (parseEsCLNumber(pendingModeRow.manualRateText) ?? 0) > 0;
+        const previewMetrics =
+          originCountry.usdt_buy_price && dest?.usdt_sell_price
+            ? calculateRouteMetrics({
+                originCode,
+                destCode: pendingModeRow.dest_code,
+                originMinSend: originCountry.min_send_amount,
+                originUsdtBuy: originCountry.usdt_buy_price,
+                destUsdtSell: dest.usdt_sell_price,
+                generalProfitPct: originCountry.general_profit_pct,
+                individualProfitPct: (parseEsCLNumber(pendingModeRow.individualProfitPctText) ?? 0) / 100,
+                decimals: pendingModeRow.decimals,
+                manualRate: null,
+                calcMode: nextMode,
+              })
+            : null;
+        return (
+          <ConfirmModal
+            open
+            onClose={() => {
+              if (togglingRouteId === null) setPendingModeRow(null);
+            }}
+            onConfirm={confirmToggleCalcMode}
+            loading={togglingRouteId !== null}
+            variant="primary"
+            icon={<ArrowLeftRight className="h-4 w-4 shrink-0 text-accent" />}
+            title="Cambiar Tipo de Cálculo"
+            confirmLabel="Aceptar"
+            cancelLabel="Cancelar"
+            description={
+              <div className="space-y-2 text-xs leading-relaxed">
+                <p>
+                  Se cambiará{' '}
+                  <strong className="text-primary">
+                    {originCountry.name} → {dest?.name || pendingModeRow.dest_code}
+                  </strong>{' '}
+                  de{' '}
+                  <strong className="text-primary">
+                    {pendingModeRow.calcMode === 'DIVIDE' ? 'Dividir (÷)' : 'Multiplicar (×)'}
+                  </strong>{' '}
+                  a{' '}
+                  <strong className="text-accent">
+                    {nextMode === 'DIVIDE' ? 'Dividir (÷)' : 'Multiplicar (×)'}
+                  </strong>
+                  .
+                </p>
+                {previewMetrics?.draftRate !== null && previewMetrics?.draftRate !== undefined && (
+                  <p className="rounded border border-subtle bg-input px-2.5 py-1.5 tabular-nums text-muted">
+                    Nueva tasa borrador estimada:{' '}
+                    <strong className="text-primary">
+                      {formatNumberEsCL(
+                        previewMetrics.draftRate,
+                        Math.min(2, pendingModeRow.decimals),
+                        pendingModeRow.decimals,
+                      )}
+                    </strong>
+                  </p>
+                )}
+                {hadManual && (
+                  <p className="rounded border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 font-semibold text-amber-600 dark:text-amber-400">
+                    La Tasa Manual actual se limpiará automáticamente al aceptar.
+                  </p>
+                )}
+                <p className="text-[11px] text-muted">
+                  Se guarda de inmediato en borrador. La calculadora pública no cambiará hasta publicar la matriz.
+                </p>
+              </div>
+            }
+          />
+        );
+      })()}
     </Modal>
   );
 }

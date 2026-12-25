@@ -3,7 +3,13 @@ import { setCachedBrandLogoVersion, setCachedBrandSplashConfig, useToast } from 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { renderAndUploadAdminAds } from '../features/flyers/renderAdsPipeline.ts';
 import { API_BASE, adminApi } from '../services/adminApi.ts';
-import type { CountryRow, ExchangeRouteRow, ReferenceDollarRow, UnstableStatus } from '../types/admin.ts';
+import type {
+  CountryRow,
+  ExchangeRouteRow,
+  ReferenceDollarRow,
+  UnstableCronAlert,
+  UnstableStatus,
+} from '../types/admin.ts';
 
 interface AdminDataContextValue {
   countries: CountryRow[];
@@ -18,11 +24,13 @@ interface AdminDataContextValue {
   brandSplash: BrandSplashConfig;
   adCampaigns: AdCampaign[];
   unstable: UnstableStatus;
+  unstableAlert: UnstableCronAlert | null;
   loading: boolean;
   reloading: boolean;
   adsBackgroundSyncing: boolean;
   refreshState: (silentHeader?: boolean) => Promise<void>;
   runBackgroundAdsSync: (pin: string) => void;
+  setUnstableAlert: (alert: UnstableCronAlert | null) => void;
   setRoutes: (routes: ExchangeRouteRow[]) => void;
   setCountries: (countries: CountryRow[]) => void;
   setReferenceDollars: (dollars: ReferenceDollarRow[]) => void;
@@ -54,6 +62,7 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
     activatedAt: 0,
     deactivatedAt: 0,
   });
+  const [unstableAlert, setUnstableAlert] = useState<UnstableCronAlert | null>(null);
   const [loading, setLoading] = useState(true);
   const [reloading, setReloading] = useState(false);
   const [adsBackgroundSyncing, setAdsBackgroundSyncing] = useState(false);
@@ -90,6 +99,7 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
         if (data.brandSplash) setBrandSplash(data.brandSplash);
         if (Array.isArray(data.adCampaigns)) setAdCampaigns(data.adCampaigns);
         setUnstable(data.unstable);
+        setUnstableAlert(data.unstableAlert ?? null);
       } finally {
         if (silentHeader) setReloading(false);
         else setLoading(false);
@@ -145,11 +155,13 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
         brandSplash,
         adCampaigns,
         unstable,
+        unstableAlert,
         loading,
         reloading,
         adsBackgroundSyncing,
         refreshState,
         runBackgroundAdsSync,
+        setUnstableAlert,
         setRoutes,
         setCountries,
         setReferenceDollars,

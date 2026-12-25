@@ -26,7 +26,9 @@ export default defineConfig({
         name: 'WCAMBIOS — Panel Admin',
         short_name: 'WCAMBIOS Admin',
         description: 'Panel administrativo de tasas, Binance P2P, publicidad y utilidades.',
-        theme_color: '#151B26',
+        // Sobrescribe el valor por defecto de vite-plugin-pwa (#42b883) para omitir theme_color en manifest.webmanifest
+        // y evitar que Android WebAPK congele la barra inferior en un solo color
+        theme_color: undefined,
         background_color: '#040d3a',
         display: 'standalone',
         orientation: 'portrait',

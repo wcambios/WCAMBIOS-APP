@@ -1,4 +1,10 @@
-import { CALCULATOR_ORIGINS, calculateMobileRechargeCLP, type CountryCode } from '@wcambios/domain';
+import {
+  CALCULATOR_ORIGINS,
+  calculateMobileRechargeCLP,
+  getDefaultCalcMode,
+  resolveEffectiveRateUnitLabel,
+  type CountryCode,
+} from '@wcambios/domain';
 import {
   getAllReferenceDollars,
   getAllRoutes,
@@ -28,17 +34,25 @@ export async function buildAndStorePublicSnapshot(db: D1Database, kv: KVNamespac
     if (route.is_published !== 1 || !rate || rate <= 0) continue;
 
     const refDollar = dollarMap.get(route.dest_code);
+    const effectiveCalcMode = route.published_calc_mode ?? route.calc_mode ?? getDefaultCalcMode(route.dest_code);
+    const effectiveUnitLabel = resolveEffectiveRateUnitLabel(
+      route.origin_code,
+      route.dest_code,
+      effectiveCalcMode,
+      route.rate_unit_label,
+    );
 
     snapshotRoutes[route.id] = {
       originCode: route.origin_code,
       destCode: route.dest_code,
       rate,
       decimals: route.decimals,
+      calcMode: effectiveCalcMode,
       parallelDollar: refDollar?.parallel_rate ?? 1,
       officialDollar: refDollar?.official_rate ?? 1,
       euroDollar: refDollar?.euro_rate ?? 0,
       minAmountLabel: route.min_amount_label,
-      rateUnitLabel: route.rate_unit_label,
+      rateUnitLabel: effectiveUnitLabel,
     };
   }
 
@@ -108,6 +122,7 @@ export async function publishRatesToProduction(
       .prepare(
         `UPDATE exchange_routes
          SET published_rate = COALESCE(draft_rate, published_rate),
+             published_calc_mode = calc_mode,
              is_published = CASE WHEN ? = 1 THEN 1 ELSE is_published END,
              published_at = ?,
              updated_at = ?
@@ -121,6 +136,7 @@ export async function publishRatesToProduction(
       .prepare(
         `UPDATE exchange_routes
          SET published_rate = COALESCE(draft_rate, published_rate),
+             published_calc_mode = calc_mode,
              is_published = CASE WHEN origin_code IN (${placeholders}) AND dest_code != 'ES' THEN 1 ELSE is_published END,
              published_at = ?,
              updated_at = ?

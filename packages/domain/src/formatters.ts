@@ -13,6 +13,21 @@ export function roundUpDecimals(value: number, decimals: number): number {
   return Math.ceil((value - 1e-12) * factor) / factor;
 }
 
+const esCLNumberFormatCache = new Map<string, Intl.NumberFormat>();
+
+function getEsCLNumberFormatter(minFractionDigits: number, maxFractionDigits: number): Intl.NumberFormat {
+  const key = `${minFractionDigits}:${maxFractionDigits}`;
+  let formatter = esCLNumberFormatCache.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat('es-CL', {
+      minimumFractionDigits: minFractionDigits,
+      maximumFractionDigits: maxFractionDigits,
+    });
+    esCLNumberFormatCache.set(key, formatter);
+  }
+  return formatter;
+}
+
 export function formatNumberEsCL(
   value: number | null | undefined,
   minFractionDigits = 2,
@@ -23,10 +38,8 @@ export function formatNumberEsCL(
   }
   const safeMax = Math.max(0, Math.min(20, Math.trunc(maxFractionDigits)));
   const safeMin = Math.min(Math.max(0, Math.trunc(minFractionDigits)), safeMax);
-  return Number(value).toLocaleString('es-CL', {
-    minimumFractionDigits: safeMin,
-    maximumFractionDigits: safeMax,
-  });
+  // Reutiliza la instancia Intl.NumberFormat (salida idéntica a toLocaleString con menos costo de CPU)
+  return getEsCLNumberFormatter(safeMin, safeMax).format(Number(value));
 }
 
 // Formateo en vivo con separador de miles "." y decimal "," respetando la cantidad configurada de decimales

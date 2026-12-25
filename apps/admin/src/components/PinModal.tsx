@@ -31,14 +31,18 @@ export function PinModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (pin.length !== 6) return;
+    if (loading || pin.length !== 6) return;
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     await onConfirm(pin);
   };
 
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={loading ? () => {} : onClose}
+      closeOnBackdrop={!loading}
       title={title}
       icon={icon ?? <KeyRound className="h-4 w-4 shrink-0 text-accent" />}
       maxWidthClass="max-w-sm"
@@ -51,6 +55,7 @@ export function PinModal({
           inputMode="numeric"
           maxLength={6}
           autoFocus
+          disabled={loading}
           value={pin}
           onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
           placeholder="000000"
@@ -58,7 +63,7 @@ export function PinModal({
           className="rounded-md px-8 text-center text-xl font-extrabold tracking-[0.4em] sm:text-xl"
         />
         <div className="grid grid-cols-2 gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
+          <Button type="button" variant="secondary" disabled={loading} onClick={onClose}>
             Cancelar
           </Button>
           <Button type="submit" disabled={loading || pin.length !== 6}>

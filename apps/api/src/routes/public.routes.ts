@@ -199,6 +199,7 @@ publicRoutes.post('/quote', async (c) => {
     euroDollar: route.euroDollar ?? 0,
     minAmountLabel: route.minAmountLabel,
     rateUnitLabel: route.rateUnitLabel,
+    calcMode: route.calcMode,
   });
 
   return c.json({

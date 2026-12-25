@@ -222,8 +222,12 @@ export function DailyRatesBoard({
                   </div>
                 </div>
                 <div className="space-y-0.5 p-[5px] text-[11px] leading-tight sm:p-2">
-                  <div className="text-muted">
-                    Mín: <strong className="text-primary">{r.minAmountLabel}</strong> · {r.rateUnitLabel}
+                  <div className="tabular-nums text-muted">
+                    Tasa:{' '}
+                    <strong className="text-primary">
+                      {r.rate ? formatNumberEsCL(r.rate, Math.min(2, r.decimals), r.decimals) : '-'}
+                    </strong>{' '}
+                    {r.rateUnitLabel}
                   </div>
                   {destDollar && COUNTRIES[r.destCode].calcRegime !== 'USD_INVERTED' && (
                     <div className="tabular-nums text-muted">
@@ -241,6 +245,9 @@ export function DailyRatesBoard({
                       )}
                     </div>
                   )}
+                  <div className="text-muted">
+                    Mín: <strong className="text-primary">{r.minAmountLabel}</strong>
+                  </div>
                   <div className="break-words text-[10px] leading-snug text-muted/85">
                     {COUNTRIES[r.destCode].operationalBanks}
                   </div>

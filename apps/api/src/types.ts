@@ -1,4 +1,5 @@
 import type {
+  CalcMode,
   CountryCode,
   DynamicDollarEntry,
   DynamicRechargeEntry,
@@ -50,6 +51,8 @@ export interface ExchangeRouteRow {
   dest_code: CountryCode;
   individual_profit_pct: number;
   decimals: number;
+  calc_mode?: CalcMode;
+  published_calc_mode?: CalcMode;
   auto_rate: number | null;
   manual_rate: number | null;
   draft_rate: number | null;
@@ -92,6 +95,7 @@ export interface PublicRatesSnapshot {
       destCode: CountryCode;
       rate: number;
       decimals?: number;
+      calcMode?: CalcMode;
       parallelDollar: number;
       officialDollar: number;
       euroDollar?: number;

@@ -1,8 +1,8 @@
 import { clearAllManualRates } from '../repositories/rates.repo.ts';
 import { getSystemStates, setSystemState } from '../repositories/history.repo.ts';
+import type { UnstableCronAlertPayload } from '../repositories/binance-detail-kv.repo.ts';
 import type { AppBindings } from '../types.ts';
 import {
-  BinanceP2PSyncIncompleteError,
   getBinanceRelayOptions,
   recalculateRoutesFromD1,
   syncBinanceP2P,
@@ -69,14 +69,30 @@ export async function runUnstableCronTick(env: AppBindings): Promise<{
     return { executed: false, reason: 'interval_not_elapsed' };
   }
 
-  try {
-    await syncBinanceP2P(env.DB, getBinanceRelayOptions(env));
-  } catch (err) {
-    if (err instanceof BinanceP2PSyncIncompleteError) {
-      console.warn('Unstable cron aborted (incomplete P2P sample):', err.message);
-      return { executed: false, reason: 'p2p_incomplete_sample' };
-    }
-    throw err;
+  const syncRes = await syncBinanceP2P(env.DB, {
+    ...getBinanceRelayOptions(env),
+    kv: env.KV,
+    source: 'unstable',
+    allowPartial: true,
+  });
+
+  if (syncRes.failures.length > 0) {
+    const alert: UnstableCronAlertPayload = {
+      alertId: syncRes.batchId,
+      timestamp: syncRes.detail.startedAt,
+      createdAt: now,
+      reason:
+        syncRes.updatedCountries > 0
+          ? `Se actualizaron ${syncRes.updatedCountries} países completos; se mantuvo el valor anterior en los países con muestra incompleta.`
+          : 'Ningún país alcanzó los 10/10 anuncios válidos; se conservaron los valores anteriores.',
+      items: syncRes.failures,
+    };
+    await setSystemState(env.DB, 'unstable_last_alert', JSON.stringify(alert), now);
+  }
+
+  if (syncRes.updatedCountries === 0) {
+    console.warn('Unstable cron skipped publish (0 complete countries):', syncRes.failures);
+    return { executed: false, reason: 'p2p_incomplete_sample' };
   }
 
   await clearAllManualRates(env.DB, now);

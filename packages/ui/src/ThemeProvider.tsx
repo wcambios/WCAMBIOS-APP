@@ -27,6 +27,17 @@ function syncMetaTag(name: string, content: string) {
   meta.content = content;
 }
 
+function syncThemeColorMetas(content: string) {
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  if (metas.length === 0) {
+    syncMetaTag('theme-color', content);
+    return;
+  }
+  metas.forEach((el) => {
+    (el as HTMLMetaElement).content = content;
+  });
+}
+
 function applyThemeToDom(theme: ThemeMode) {
   const root = document.documentElement;
   if (theme === 'dark') {
@@ -37,7 +48,8 @@ function applyThemeToDom(theme: ThemeMode) {
   // Informa al navegador y al WebAPK el esquema cromático activo para barra de navegación y controles nativos
   root.style.colorScheme = theme;
   syncMetaTag('color-scheme', theme === 'dark' ? 'dark' : 'light');
-  syncMetaTag('theme-color', THEME_COLORS[theme]);
+  // Actualiza todas las etiquetas theme-color (incluidas las variantes con media query)
+  syncThemeColorMetas(THEME_COLORS[theme]);
 }
 
 export function ThemeProvider({ children, defaultTheme = 'dark' }: { children: ReactNode; defaultTheme?: ThemeMode }) {
