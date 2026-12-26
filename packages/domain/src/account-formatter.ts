@@ -1,267 +1,389 @@
-export const VENEZUELA_BANK_CODES: Record<string, string> = {
-  '0102': '0102 BANCO DE VENEZUELA',
-  '0156': '0156 100% BANCO',
-  '0172': '0172 BANCAMIGA BANCO MICROFINANCIERO C A',
-  '0114': '0114 BANCARIBE',
-  '0171': '0171 BANCO ACTIVO',
-  '0166': '0166 BANCO AGRICOLA DE VENEZUELA',
-  '0175': '0175 BANCO BICENTENARIO DEL PUEBLO',
-  '0128': '0128 BANCO CARONI',
-  '0163': '0163 BANCO DEL TESORO',
-  '0115': '0115 BANCO EXTERIOR',
-  '0151': '0151 BANCO FONDO COMUN',
-  '0173': '0173 BANCO INTERNACIONAL DE DESARROLLO',
-  '0105': '0105 BANCO MERCANTIL',
-  '0191': '0191 BANCO NACIONAL DE CREDITO',
-  '0138': '0138 BANCO PLAZA',
-  '0137': '0137 BANCO SOFITASA',
-  '0104': '0104 BANCO VENEZOLANO DE CREDITO',
-  '0168': '0168 BANCRECER',
-  '0134': '0134 BANESCO',
-  '0177': '0177 BANFANB',
-  '0146': '0146 BANGENTE',
-  '0174': '0174 BANPLUS',
-  '0108': '0108 BBVA PROVINCIAL',
-  '0157': '0157 DELSUR BANCO UNIVERSAL',
-  '0169': '0169 MI BANCO',
-  '0178': '0178 N58 BANCO DIGITAL BANCO MICROFINANCIERO S A',
+import {
+  ACCOUNT_FIELD_LABELS,
+  PERU_BANK_ALIASES,
+  VENEZUELA_BANK_ALIASES,
+  VENEZUELA_BANK_CODES,
+  VENEZUELA_MOBILE_CARRIERS,
+  normalizeTextKey,
+} from './account-formatter-dictionaries.ts';
+import {
+  cleanHolderName,
+  extractAccountTypeLabel,
+  extractAmountAndCurrency,
+  extractBankFromText,
+  extractDocumentNumber,
+  extractPeruAccount,
+  extractVenezuelaAccount,
+  extractVenezuelaPhone,
+  getCarrierLabelByPhone,
+  stripDatesAndTimes,
+  type ParseIssue,
+  type ParseIssueField,
+} from './account-formatter-extractors.ts';
+
+export {
+  PERU_BANK_ALIASES,
+  VENEZUELA_BANK_ALIASES,
+  VENEZUELA_BANK_CODES,
+  VENEZUELA_MOBILE_CARRIERS,
 };
+export type { ParseIssue, ParseIssueField };
 
-export const VENEZUELA_BANK_ALIASES = [
-  'BANCO VENEZUELA', 'BANCO DE VENEZUELA', 'VENEZUELA', 'BANCO BDV', 'BDV',
-  'BANCO 100% BANCO', '100% BANCO', 'BANCO BANCAMIGA', 'BANCAMIGA',
-  'BANCO DEL CARIBE', 'BANCO BANCARIBE', 'BANCARIBE', 'BANCO ACTIVO', 'ACTIVO',
-  'BANCO AGRICOLA', 'AGRICOLA', 'BANCO BICENTENARIO', 'BICENTENARIO',
-  'BANCO CARONI', 'CARONI', 'BANCO TESORO', 'TESORO', 'BANCO EXTERIOR', 'EXTERIOR',
-  'BANCO FONDO COMUN', 'FONDO COMUN', 'BANCO INTERNACIONAL DE DESARROLLO',
-  'INTERNACIONAL DE DESARROLLO', 'BANCO MERCANTIL', 'MERCANTIL',
-  'BANCO NACIONAL DE CREDITO', 'NACIONAL DE CREDITO', 'BANCO BNC', 'BNC',
-  'BANCO PLAZA', 'PLAZA', 'BANCO SOFITASA', 'SOFITASA',
-  'BANCO VENEZOLANO DE CREDITO', 'VENEZOLANO DE CREDITO', 'BANCO BANCRECER', 'BANCRECER',
-  'BANCO BANESCO', 'BANESCO', 'BANCO BANFANB', 'BANFANB', 'BANCO BANGENTE', 'BANGENTE',
-  'BANCO BANPLUS', 'BANPLUS', 'BANCO PROVINCIAL', 'PROVINCIAL', 'BANCO BBVA', 'BBVA',
-  'BANCO DELSUR', 'DELSUR', 'BANCO MI BANCO', 'MI BANCO',
-  'N58 BANCO DIGITAL BANCO MICROFINANCIERO S A', 'BANCO DIGITAL', 'DIGITAL',
-];
+export type AccountDetectedMode = 'Venezuela' | 'VenezuelaPagoMovil' | 'Peru' | '';
 
-export const PERU_BANK_ALIASES = [
-  'BANCO DE CREDITO DE PERU', 'BANCO DE CREDITO', 'BANCO BCP', 'BCP',
-  'BANCO SCOTIBANK', 'SCOTIBANK', 'BANCO INTERBANK', 'INTERBANK',
-];
-
-export const VENEZUELA_MOBILE_CARRIERS: Record<string, string> = {
-  '0414': 'MOVISTAR',
-  '0424': 'MOVISTAR',
-  '0416': 'MOVILNET',
-  '0426': 'MOVILNET',
-  '0412': 'DIGITEL',
-};
-
-const EXCLUDED_WORDS = [
-  'ES', 'EL', 'ELLA', 'ESOS', 'POR', 'FAVOR', 'EN', 'MI', 'A', 'CON', 'PARA', 'SIN',
-  'SOBRE', 'ANTIS', 'ANTE', 'TRAS', 'HACIA', 'DEL', 'AL', 'ESTA', 'ESTE', 'NOMBRE',
-  'NUMERO', 'APELLIDO', 'DATOS', 'TIPO', 'VES', 'COP', 'PEN', 'ARS', 'USD', 'PAB',
-  'MIL', 'PESOS', 'CI', 'V', 'E', 'PAGO', 'MOVIL', 'CEDULA', 'PRIMO', 'SOLES',
-  'BOLIVARES', 'BS', 'PESOS CHILENOS', 'CTA', 'MUCHAS', 'GRACIAS', 'QUE',
-];
-
-const EXCLUDED_NAME_WORDS = [
-  'CUENTA', 'CUENTA CORRIENTE', 'CORRIENTE', 'CUENTA DE AHORRO', 'CUENTA AHORRO', 'AHORRO',
-];
-
-const VZLA_CODES_PATTERN = Object.keys(VENEZUELA_BANK_CODES).join('|');
-const MOBILE_CODES_PATTERN = Object.keys(VENEZUELA_MOBILE_CARRIERS).join('|');
-
-export interface FormattedAccountResult {
-  pais: 'Venezuela' | 'VenezuelaPagoMovil' | 'Peru' | '';
+export interface ParsedAccountBlock {
+  pais: AccountDetectedMode;
   banco: string;
   numeroCuenta: string;
   numeroDocumento: string;
   nombresApellidos: string;
   tipoCuenta: string;
+  amountFormatted: string | null;
+  amountCurrency: string | null;
+  issues: ParseIssue[];
+}
+
+export interface FormattedAccountResult extends ParsedAccountBlock {
   datosLimpios: string;
+  detectedBlocks: ParsedAccountBlock[];
 }
 
-function findFormattedBank(text: string): string {
-  const codeMatch = text.match(new RegExp(`(${VZLA_CODES_PATTERN})\\d*`));
-  if (codeMatch?.[1] && VENEZUELA_BANK_CODES[codeMatch[1]]) {
-    return VENEZUELA_BANK_CODES[codeMatch[1]];
-  }
-  for (const alias of VENEZUELA_BANK_ALIASES) {
-    if (text.includes(alias)) {
-      for (const code of Object.keys(VENEZUELA_BANK_CODES)) {
-        if (VENEZUELA_BANK_CODES[code].includes(alias)) {
-          return VENEZUELA_BANK_CODES[code];
-        }
-      }
-    }
-  }
-  return 'Banco no identificado';
+const SECTION_HEADER_REGEX = /^\s*(?:pago\s+m[oó]vil|transferencia|cuenta\s+bancaria|datos\s+(?:bancarios|de\s+pago|pago\s+m[oó]vil))\s*:?\s*$/i;
+const HAS_VZLA_ACCOUNT_HINT = /(?:^|[^\d])0[\s.\-()[\]{}]*1(?:[\s.\-()[\]{}]*\d){13,40}(?=[^\d]|$)/;
+const HAS_VZLA_PHONE_HINT = /(?:^|[^\d])(?:\+\d{1,3}[\s.\-()]*)?0?(?:414|424|416|426|412)(?:[\s.\-()]*\d){7}(?=[^\d]|$)/;
+
+function isAmountOnlyOrEmptySegment(segment: string): boolean {
+  const withoutDates = stripDatesAndTimes(segment);
+  const amount = extractAmountAndCurrency(withoutDates, 'CHILE');
+  if (!amount.formatted) return false;
+  const leftover = amount.remaining.replace(/[\s.,:;!?()[\]{}\-+$]/g, '').trim();
+  return leftover.length === 0;
 }
 
-function extractDocument(text: string): { documentNumber: string; remaining: string } {
-  const match = text.match(/(?<!\d)([1-9]\d{6,7})(?!\d)/g);
-  if (match) {
-    const parsed = parseInt(match[0], 10);
-    if (parsed >= 1_000_000 && parsed <= 40_000_000) {
-      const remaining = text
-        .split('\n')
-        .map((line) => line.replace(match[0], '').trim())
-        .filter((line) => line !== '')
-        .join('\n');
-      return { documentNumber: match[0], remaining };
+function splitIntoCandidateBlocks(rawInput: string): {
+  segments: string[];
+  sharedAmountSegments: string[];
+} {
+  const lines = rawInput.split(/\r?\n/);
+  const rawSegments: string[] = [];
+  let buffer: string[] = [];
+
+  const flush = () => {
+    const joined = buffer.join('\n').trim();
+    if (joined) rawSegments.push(joined);
+    buffer = [];
+  };
+
+  for (const line of lines) {
+    if (!line.trim()) {
+      flush();
+      continue;
     }
-  }
-  return { documentNumber: 'No encontrado', remaining: text };
-}
-
-function extractAccountType(text: string): string {
-  if (text.includes('CORRIENTE')) return 'CUENTA CORRIENTE';
-  if (text.includes('AHORRO')) return 'CUENTA AHORRO';
-  return 'No especificado';
-}
-
-function extractHolderName(text: string, aliasesToStrip: string[]): string {
-  let clean = text;
-  for (const alias of aliasesToStrip) {
-    clean = clean.replace(new RegExp(alias, 'gi'), '');
-  }
-  for (const word of EXCLUDED_NAME_WORDS) {
-    clean = clean.replace(new RegExp(word, 'gi'), '');
-  }
-  const match = clean.match(/\b([A-Z]{3,}(?:\s+[A-Z]{3,})*)\b/);
-  return match ? match[1].trim() : 'No encontrado';
-}
-
-export function formatRawAccountText(rawInput: string): FormattedAccountResult {
-  let datosLimpios = rawInput
-    .split('\n')
-    .map((line) => {
-      const parts = line.split(': ');
-      return parts.length > 1 ? parts[1].trim() : line.trim();
-    })
-    .join('\n')
-    .toUpperCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^A-Z0-9\s]/g, '')
-    .replace(/\s{2,}/g, ' ')
-    .replace(/([A-Z])([0-9])/g, '$1 $2')
-    .replace(/([0-9])([A-Z])/g, '$1 $2');
-
-  for (const word of EXCLUDED_WORDS) {
-    datosLimpios = datosLimpios.replace(new RegExp(`\\b${word}\\b`, 'gi'), '');
-  }
-  datosLimpios = datosLimpios.replace(/\s{2,}/g, ' ').trim();
-
-  const mobileCompanies = ['PAGO MOVIL', ...Object.values(VENEZUELA_MOBILE_CARRIERS)];
-  let pais: FormattedAccountResult['pais'] = '';
-  let detectedBank = '';
-
-  if (new RegExp(mobileCompanies.join('|'), 'i').test(datosLimpios) || new RegExp(`(${MOBILE_CODES_PATTERN})\\d+`).test(datosLimpios)) {
-    pais = 'VenezuelaPagoMovil';
-  }
-  if (!pais) {
-    for (const bank of VENEZUELA_BANK_ALIASES) {
-      if (datosLimpios.includes(bank)) {
-        detectedBank = bank;
-        pais = 'Venezuela';
-        break;
-      }
+    if (SECTION_HEADER_REGEX.test(line)) {
+      flush();
+      buffer.push(line);
+      continue;
     }
+    buffer.push(line);
   }
-  if (!pais) {
-    for (const bank of PERU_BANK_ALIASES) {
-      if (datosLimpios.includes(bank)) {
-        detectedBank = bank;
-        pais = 'Peru';
-        break;
-      }
-    }
-  }
-  if (!pais) {
-    const codeMatch = datosLimpios.match(new RegExp(`(${VZLA_CODES_PATTERN})\\d+`));
-    if (codeMatch?.[1]) {
-      detectedBank = VENEZUELA_BANK_CODES[codeMatch[1]] || 'Banco no identificado';
-      pais = 'Venezuela';
-    }
+  flush();
+
+  if (rawSegments.length <= 1) {
+    return { segments: [rawInput.trim()], sharedAmountSegments: [] };
   }
 
-  let numeroCuenta = '';
-  let numeroDocumento = '';
-  let nombresApellidos = '';
-  let tipoCuenta = '';
-  let nombreBanco = '';
-
-  if (pais === 'Venezuela') {
-    const doc = extractDocument(datosLimpios);
-    numeroDocumento = doc.documentNumber;
-    let text = doc.remaining;
-
-    const spaced = text.match(new RegExp(`(${VZLA_CODES_PATTERN})([\\s-]*\\d{1}){16}`));
-    if (spaced) text = text.replace(spaced[0], spaced[0].replace(/[\s-]/g, ''));
-
-    const accMatch = text.match(new RegExp(`(${VZLA_CODES_PATTERN})\\d{16}`));
-    numeroCuenta = accMatch ? accMatch[0] : 'No encontrado';
-    if (numeroCuenta !== 'No encontrado') {
-      text = text.split('\n').map((l) => l.replace(numeroCuenta, '').trim()).filter(Boolean).join('\n');
-    }
-    tipoCuenta = extractAccountType(text);
-    nombreBanco = findFormattedBank(datosLimpios);
-    nombresApellidos = extractHolderName(text, VENEZUELA_BANK_ALIASES);
-  } else if (pais === 'VenezuelaPagoMovil') {
-    let text = datosLimpios;
-    const spaced = text.match(new RegExp(`(${MOBILE_CODES_PATTERN})([\\s-]*\\d{1}){7}`));
-    if (spaced) text = text.replace(spaced[0], spaced[0].replace(/[\s-]/g, ''));
-
-    const phoneMatch = text.match(new RegExp(`(${MOBILE_CODES_PATTERN})\\d{7}`));
-    numeroCuenta = phoneMatch ? phoneMatch[0] : 'No encontrado';
-    if (numeroCuenta !== 'No encontrado') {
-      text = text.split('\n').map((l) => l.replace(numeroCuenta, '').trim()).filter(Boolean).join('\n');
-    }
-    const doc = extractDocument(text);
-    numeroDocumento = doc.documentNumber;
-    text = doc.remaining;
-
-    tipoCuenta = extractAccountType(text);
-    const bankCodeMatch = text.match(new RegExp(`(${VZLA_CODES_PATTERN})`));
-    if (bankCodeMatch?.[1]) {
-      nombreBanco = VENEZUELA_BANK_CODES[bankCodeMatch[1]] || 'Banco no identificado';
-      text = text.replace(bankCodeMatch[1], '').trim();
+  // Separa segmentos que solo traen monto (ej: "\n\n1,5 k") para propagarlos sin crear un Bloque #3 vacío
+  const sharedAmountSegments: string[] = [];
+  const mainSegments: string[] = [];
+  for (const seg of rawSegments) {
+    if (isAmountOnlyOrEmptySegment(seg)) {
+      sharedAmountSegments.push(seg);
     } else {
-      nombreBanco = findFormattedBank(datosLimpios);
+      mainSegments.push(seg);
     }
-    if (!nombreBanco && numeroCuenta !== 'No encontrado') {
-      nombreBanco = VENEZUELA_MOBILE_CARRIERS[numeroCuenta.substring(0, 4)] || 'Compañía móvil no identificada';
-    }
-    nombresApellidos = extractHolderName(text, [...mobileCompanies, ...VENEZUELA_BANK_ALIASES]);
-  } else if (pais === 'Peru') {
-    let text = datosLimpios;
-    const spaced = text.match(/(191|192|193|194|195|455|470|215)([\s-]*\d{1}){11}/);
-    if (spaced) text = text.replace(spaced[0], spaced[0].replace(/[\s-]/g, ''));
-
-    const accMatch = text.match(/(191|192|193|194|195|455|470|215)\d{11}/);
-    numeroCuenta = accMatch ? accMatch[0] : 'No encontrado';
-    if (numeroCuenta !== 'No encontrado') {
-      text = text.split('\n').map((l) => l.replace(numeroCuenta, '').trim()).filter(Boolean).join('\n');
-    }
-    const doc = extractDocument(text);
-    numeroDocumento = doc.documentNumber;
-    text = doc.remaining;
-    tipoCuenta = extractAccountType(text);
-    nombreBanco = detectedBank;
-    nombresApellidos = extractHolderName(text, PERU_BANK_ALIASES);
   }
+
+  // Solo divide en bloques separados cuando al menos 2 segmentos distintos tienen cuenta VE o teléfono PM
+  const accSegIndices = new Set<number>();
+  const phoneSegIndices = new Set<number>();
+  mainSegments.forEach((seg, idx) => {
+    if (HAS_VZLA_ACCOUNT_HINT.test(seg)) accSegIndices.add(idx);
+    if (HAS_VZLA_PHONE_HINT.test(seg)) phoneSegIndices.add(idx);
+  });
+
+  const hasSeparateAccAndPhone =
+    mainSegments.length >= 2 &&
+    accSegIndices.size > 0 &&
+    phoneSegIndices.size > 0 &&
+    [...accSegIndices].some((aIdx) => [...phoneSegIndices].some((pIdx) => aIdx !== pIdx));
+
+  if (hasSeparateAccAndPhone) {
+    return { segments: mainSegments, sharedAmountSegments };
+  }
+
+  return { segments: [mainSegments.join('\n\n') || rawInput.trim()], sharedAmountSegments };
+}
+
+interface LabeledFields {
+  nombre: string;
+  banco: string;
+  documento: string;
+  cuenta: string;
+  telefono: string;
+  tipo: string;
+  monto: string;
+  unlabeledLines: string[];
+}
+
+function extractLabeledFields(segment: string): LabeledFields {
+  const result: LabeledFields = {
+    nombre: '',
+    banco: '',
+    documento: '',
+    cuenta: '',
+    telefono: '',
+    tipo: '',
+    monto: '',
+    unlabeledLines: [],
+  };
+
+  for (const rawLine of segment.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const match = /^([^:]{1,30}):\s*(.+)$/.exec(line);
+    if (match) {
+      const labelKey = normalizeTextKey(match[1])
+        .replace(/[.\-_]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const fieldKind = ACCOUNT_FIELD_LABELS[labelKey];
+      if (fieldKind) {
+        const value = match[2].trim();
+        result[fieldKind] = result[fieldKind] ? `${result[fieldKind]} ${value}` : value;
+        continue;
+      }
+    }
+    result.unlabeledLines.push(line);
+  }
+
+  return result;
+}
+
+function parseSingleSegment(segment: string, originCountry: string): ParsedAccountBlock[] {
+  const labeled = extractLabeledFields(segment);
+  const unlabeledText = labeled.unlabeledLines.join(' ').replace(/\s+/g, ' ').trim();
+  const fullPool = [labeled.cuenta, labeled.telefono, labeled.documento, labeled.banco, labeled.tipo, labeled.monto, unlabeledText]
+    .filter(Boolean)
+    .join(' ');
+
+  const issues: ParseIssue[] = [];
+
+  // 1. Extraer cuenta VE, teléfono PM y cuenta PE antes de fechas/montos/cédula
+  const vzlaAccFromLabeled = labeled.cuenta ? extractVenezuelaAccount(labeled.cuenta, false) : null;
+  const vzlaAcc = vzlaAccFromLabeled?.account
+    ? { ...vzlaAccFromLabeled, remaining: [vzlaAccFromLabeled.remaining, unlabeledText].filter(Boolean).join(' ') }
+    : extractVenezuelaAccount(fullPool, false);
+
+  let workingAfterIds = vzlaAcc.remaining;
+  const vzlaPhoneFromLabeled = labeled.telefono ? extractVenezuelaPhone(labeled.telefono) : null;
+  const vzlaPhone = vzlaPhoneFromLabeled?.phone
+    ? { ...vzlaPhoneFromLabeled, remaining: workingAfterIds }
+    : extractVenezuelaPhone(workingAfterIds);
+  workingAfterIds = vzlaPhone.remaining;
+
+  const peruAcc = !vzlaAcc.account ? extractPeruAccount(workingAfterIds) : { account: '', remaining: workingAfterIds };
+  workingAfterIds = peruAcc.remaining;
+
+  // 2. Retirar fechas, horas y monto/moneda antes de extraer cédula para evitar falsos positivos
+  const cleanedDates = stripDatesAndTimes(workingAfterIds);
+  const amountFromLabeled = labeled.monto ? extractAmountAndCurrency(labeled.monto, originCountry) : null;
+  const amountRes = amountFromLabeled?.formatted
+    ? { formatted: amountFromLabeled.formatted, currency: amountFromLabeled.currency, remaining: cleanedDates }
+    : extractAmountAndCurrency(cleanedDates, originCountry);
+  workingAfterIds = amountRes.remaining;
+
+  // 3. Extraer banco (primero desde etiqueta, luego desde texto residual)
+  const bankFromLabeled = labeled.banco ? extractBankFromText(labeled.banco) : null;
+  const bankFromText = extractBankFromText(workingAfterIds);
+  const vzlaCodeFromText = bankFromLabeled?.vzlaCode || bankFromText.vzlaCode;
+  const vzlaBankFromText = bankFromLabeled?.vzlaBankLabel || bankFromText.vzlaBankLabel;
+  const peruBankLabel = bankFromLabeled?.peruBankLabel || bankFromText.peruBankLabel;
+  workingAfterIds = bankFromText.remaining;
+
+  const isPeruContext = Boolean(peruBankLabel || peruAcc.account);
+
+  // 4. Extraer cédula / RIF / DNI (prioridad a campo etiquetado)
+  const docFromLabeled = labeled.documento ? extractDocumentNumber(labeled.documento, { isPeru: isPeruContext }) : null;
+  const docRes = docFromLabeled?.documentNumber
+    ? { documentNumber: docFromLabeled.documentNumber, remaining: workingAfterIds }
+    : extractDocumentNumber(workingAfterIds, { isPeru: isPeruContext });
+  workingAfterIds = docRes.remaining;
+
+  // 5. Fallback para detectar cuenta venezolana incompleta (15-19) o con exceso (>20 dígitos)
+  let fallbackAccountIssues: ParseIssue[] = [];
+  if (!vzlaAcc.account && !peruAcc.account) {
+    const incompleteCheck = extractVenezuelaAccount(labeled.cuenta || workingAfterIds, true);
+    fallbackAccountIssues = incompleteCheck.issues;
+    if (incompleteCheck.remaining !== (labeled.cuenta || workingAfterIds) && !labeled.cuenta) {
+      workingAfterIds = incompleteCheck.remaining;
+    }
+  }
+
+  // 6. Tipo de cuenta (tolerando "c0rriente" y "ahorros")
+  const typeFromLabeled = labeled.tipo ? extractAccountTypeLabel(labeled.tipo) : null;
+  const typeRes = typeFromLabeled?.accountType
+    ? { accountType: typeFromLabeled.accountType, remaining: workingAfterIds }
+    : extractAccountTypeLabel(workingAfterIds);
+  workingAfterIds = typeRes.remaining;
+
+  // 7. Nombre del titular (prioridad a etiqueta; si no, residuo limpio Unicode)
+  const labeledName = labeled.nombre ? cleanHolderName(labeled.nombre, true) : '';
+  const residualName = cleanHolderName(workingAfterIds, false);
+  const holderName = labeledName || residualName;
+
+  // Validar discrepancia entre código 01XX de la cuenta y nombre de banco escrito
+  const resolvedVzlaBank = vzlaAcc.bankCodeFromAccount
+    ? VENEZUELA_BANK_CODES[vzlaAcc.bankCodeFromAccount]
+    : vzlaBankFromText;
+  if (vzlaAcc.bankCodeFromAccount && vzlaCodeFromText && vzlaCodeFromText !== vzlaAcc.bankCodeFromAccount) {
+    issues.push({
+      field: 'banco',
+      severity: 'warning',
+      message: `El texto menciona ${VENEZUELA_BANK_CODES[vzlaCodeFromText]}, pero la cuenta pertenece a ${VENEZUELA_BANK_CODES[vzlaAcc.bankCodeFromAccount]}.`,
+    });
+  }
+
+  const amountFormatted = amountRes.formatted || null;
+  const amountCurrency = amountRes.currency || null;
+  const blocks: ParsedAccountBlock[] = [];
+
+  if (vzlaAcc.account) {
+    blocks.push({
+      pais: 'Venezuela',
+      banco: resolvedVzlaBank || '',
+      numeroCuenta: vzlaAcc.account,
+      numeroDocumento: docRes.documentNumber,
+      nombresApellidos: holderName,
+      tipoCuenta: typeRes.accountType,
+      amountFormatted,
+      amountCurrency,
+      issues: [...vzlaAcc.issues, ...issues],
+    });
+  }
+
+  if (vzlaPhone.phone) {
+    const carrier = getCarrierLabelByPhone(vzlaPhone.phone);
+    // Si coexiste cuenta VE en el mismo bloque, usar el banco de texto si se mencionó, si no el resuelto o la operadora
+    const pmBank = vzlaBankFromText || resolvedVzlaBank || carrier;
+    blocks.push({
+      pais: 'VenezuelaPagoMovil',
+      banco: pmBank,
+      numeroCuenta: vzlaPhone.phone,
+      numeroDocumento: docRes.documentNumber,
+      nombresApellidos: holderName,
+      tipoCuenta: typeRes.accountType,
+      amountFormatted,
+      amountCurrency,
+      issues: vzlaAcc.account ? [] : [...issues],
+    });
+  }
+
+  if (blocks.length === 0) {
+    const fallbackPais: AccountDetectedMode = isPeruContext
+      ? 'Peru'
+      : vzlaBankFromText || fallbackAccountIssues.length > 0
+        ? 'Venezuela'
+        : '';
+    blocks.push({
+      pais: fallbackPais,
+      banco: isPeruContext ? peruBankLabel : vzlaBankFromText,
+      numeroCuenta: peruAcc.account,
+      numeroDocumento: docRes.documentNumber,
+      nombresApellidos: holderName,
+      tipoCuenta: typeRes.accountType,
+      amountFormatted,
+      amountCurrency,
+      issues: [...fallbackAccountIssues, ...issues],
+    });
+  }
+
+  return blocks;
+}
+
+export function formatRawAccountText(rawInput: string, originCountry = 'CHILE'): FormattedAccountResult {
+  const cleanRaw = rawInput.trim();
+  const datosLimpios = cleanRaw.replace(/\s+/g, ' ').trim();
+  if (!cleanRaw) {
+    const emptyBlock: ParsedAccountBlock = {
+      pais: '',
+      banco: '',
+      numeroCuenta: '',
+      numeroDocumento: '',
+      nombresApellidos: '',
+      tipoCuenta: '',
+      amountFormatted: null,
+      amountCurrency: null,
+      issues: [],
+    };
+    return { ...emptyBlock, datosLimpios: '', detectedBlocks: [emptyBlock] };
+  }
+
+  const { segments, sharedAmountSegments } = splitIntoCandidateBlocks(cleanRaw);
+  const rawDetected = segments.flatMap((seg) => parseSingleSegment(seg, originCountry));
+
+  // Propaga un monto huérfano (ej. "\n\n1,5 k") a todos los bloques de cuenta/pago móvil sin crear un bloque extra
+  let sharedAmount: { formatted: string; currency: string } | null = null;
+  for (const amtSeg of sharedAmountSegments) {
+    const extracted = extractAmountAndCurrency(amtSeg, originCountry);
+    if (extracted.formatted) {
+      sharedAmount = { formatted: extracted.formatted, currency: extracted.currency };
+      break;
+    }
+  }
+  if (!sharedAmount) {
+    const withAmount = rawDetected.find((b) => b.amountFormatted);
+    if (withAmount?.amountFormatted) {
+      sharedAmount = { formatted: withAmount.amountFormatted, currency: withAmount.amountCurrency || '' };
+    }
+  }
+
+  const detectedBlocks = rawDetected.map((block) =>
+    !block.amountFormatted && sharedAmount
+      ? { ...block, amountFormatted: sharedAmount.formatted, amountCurrency: sharedAmount.currency || null }
+      : block,
+  );
+  const primary = detectedBlocks[0];
 
   return {
-    pais,
-    banco: nombreBanco || detectedBank || 'No detectado',
-    numeroCuenta,
-    numeroDocumento,
-    nombresApellidos,
-    tipoCuenta,
+    ...primary,
     datosLimpios,
+    detectedBlocks,
   };
+}
+
+/** Construye el texto consolidado para Copiar Bloque y paso final de Copia Secuencia (`CI:` y `\n\nMonto`). */
+export function buildFormattedAccountBlock(fields: {
+  accountNumber: string;
+  documentNumber: string;
+  holderName: string;
+  bankName: string;
+  accountType: string;
+  amountText?: string;
+}): string {
+  const lines: string[] = [];
+  if (!isInvalidAccountValue(fields.accountNumber)) lines.push(fields.accountNumber.trim());
+  if (!isInvalidAccountValue(fields.documentNumber)) {
+    const rawDoc = fields.documentNumber.trim();
+    lines.push(/^CI\s*:/i.test(rawDoc) ? rawDoc : `CI: ${rawDoc}`);
+  }
+  if (!isInvalidAccountValue(fields.holderName)) lines.push(fields.holderName.trim());
+  if (!isInvalidAccountValue(fields.bankName)) lines.push(fields.bankName.trim());
+  if (!isInvalidAccountValue(fields.accountType)) lines.push(fields.accountType.trim());
+
+  const body = lines.join('\n');
+  const amount = (fields.amountText || '').trim();
+  if (amount && body) return `${body}\n\n${amount}`;
+  return body || amount;
 }
 
 export const INVALID_ACCOUNT_VALUES = [
@@ -276,11 +398,17 @@ export const INVALID_ACCOUNT_VALUES = [
 export function isInvalidAccountValue(val: string | null | undefined): boolean {
   const clean = (val || '').trim().toUpperCase();
   if (!clean) return true;
+  if (clean.startsWith('(CUENTA ERRADA') || clean.startsWith('(CUENTA INCOMPLETA')) return true;
   return INVALID_ACCOUNT_VALUES.includes(clean);
 }
 
 export function getAutocompleteSuggestions(): string[] {
-  const list = [...VENEZUELA_BANK_ALIASES, ...PERU_BANK_ALIASES, 'PAGO MOVIL', ...Object.values(VENEZUELA_MOBILE_CARRIERS)].sort();
+  const list = [
+    ...VENEZUELA_BANK_ALIASES,
+    ...PERU_BANK_ALIASES,
+    'PAGO MOVIL',
+    ...Object.values(VENEZUELA_MOBILE_CARRIERS),
+  ].sort();
   for (const name of Object.values(VENEZUELA_BANK_CODES)) {
     list.push(name);
   }

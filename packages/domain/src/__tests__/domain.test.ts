@@ -7,6 +7,7 @@ import {
   backspaceAtCursor,
   buildDailyRateWhatsAppMessage,
   buildDefaultNativeAdCampaigns,
+  buildFormattedAccountBlock,
   buildQuoteWhatsAppMessage,
   calculateExchangeQuote,
   calculateMobileRechargeCLP,
@@ -198,8 +199,9 @@ describe('@wcambios/domain parity tests', () => {
     expect(vzla.pais).toBe('Venezuela');
     expect(vzla.numeroCuenta).toBe('01020395350100077497');
     expect(vzla.numeroDocumento).toBe('12263911');
+    expect(vzla.nombresApellidos).toBe('Dilia Carme Linarez');
     expect(vzla.banco).toBe('0102 BANCO DE VENEZUELA');
-    expect(vzla.tipoCuenta).toBe('CUENTA CORRIENTE');
+    expect(vzla.tipoCuenta).toBe('Cuenta Corriente');
 
     const pm = formatRawAccountText('Pago movil\n0414-1234567\nV-15397971\n0134 Banesco');
     expect(pm.pais).toBe('VenezuelaPagoMovil');
@@ -210,7 +212,110 @@ describe('@wcambios/domain parity tests', () => {
     const peru = formatRawAccountText('BCP\n19123456789012\n25211926\nCarlos Perez\nAhorro');
     expect(peru.pais).toBe('Peru');
     expect(peru.numeroCuenta).toBe('19123456789012');
-    expect(peru.tipoCuenta).toBe('CUENTA AHORRO');
+    expect(peru.tipoCuenta).toBe('Cuenta Ahorro');
+  });
+
+  it('handles multi-block parsing, edge cases, Unicode names, amounts, and structured issues', () => {
+    // 1. Cuenta Banesco + Pago Móvil Mercantil en bloques separados
+    const multi = formatRawAccountText(
+      'Cuenta Banesco\n01340000000000000001\nCI: 12.263.911\nMaria de los Angeles Perez\nC0rriente\n\nPago Movil\n+58 414-123.4567\nV-15.397.971\n0105 Mercantil\nCarlos Agüero',
+    );
+    expect(multi.detectedBlocks.length).toBe(2);
+    expect(multi.detectedBlocks[0].pais).toBe('Venezuela');
+    expect(multi.detectedBlocks[0].banco).toBe('0134 BANESCO');
+    expect(multi.detectedBlocks[0].numeroDocumento).toBe('12263911');
+    expect(multi.detectedBlocks[0].nombresApellidos).toBe('Maria de los Angeles Perez');
+    expect(multi.detectedBlocks[0].tipoCuenta).toBe('Cuenta Corriente');
+
+    expect(multi.detectedBlocks[1].pais).toBe('VenezuelaPagoMovil');
+    expect(multi.detectedBlocks[1].banco).toBe('0105 BANCO MERCANTIL');
+    expect(multi.detectedBlocks[1].numeroCuenta).toBe('04141234567');
+    expect(multi.detectedBlocks[1].numeroDocumento).toBe('15397971');
+    expect(multi.detectedBlocks[1].nombresApellidos).toBe('Carlos Agüero');
+
+    // 2. Cuenta + cédula pegadas con separador y sin espacio tras ":"
+    const glued = formatRawAccountText('Banco:Bamesco\n0134.0395-3501 (0007) 7497-12263911\nNombre: Jose de la Cruz');
+    expect(glued.numeroCuenta).toBe('01340395350100077497');
+    expect(glued.numeroDocumento).toBe('12263911');
+    expect(glued.banco).toBe('0134 BANESCO');
+    expect(glued.nombresApellidos).toBe('Jose de la Cruz');
+
+    // 3. Cuenta incompleta reportada en issues[] sin ensuciar numeroCuenta
+    const incomplete = formatRawAccountText('BFC\n01510395350100077\n12345678');
+    expect(incomplete.numeroCuenta).toBe('');
+    expect(incomplete.banco).toBe('0151 BANCO FONDO COMUN');
+    expect(incomplete.issues.some((i) => i.severity === 'error' && i.message.includes('faltan 3'))).toBe(true);
+
+    // 4. Código 0199 no válido + discrepancia banco escrito vs código de cuenta
+    const invalidCode = formatRawAccountText('01990395350100077497\n12345678\nJuan Perez');
+    expect(invalidCode.issues.some((i) => i.field === 'numeroCuenta' && i.message.includes('0199'))).toBe(true);
+
+    const mismatch = formatRawAccountText('Banesco\n01020395350100077497\n12345678\nJuan Perez');
+    expect(mismatch.banco).toBe('0102 BANCO DE VENEZUELA');
+    expect(mismatch.issues.some((i) => i.field === 'banco' && i.severity === 'warning')).toBe(true);
+
+    // 5. Fecha y monto NO confundidos con cédula + multiplicador decimal 1,5k -> 1.500
+    const amtDate = formatRawAccountText(
+      'Hola bendiciones 12/12/2026 10:30 AM enviar 1,5k bs a BCO Venezuela 01020395350100077497 Maria Maria Perez Perez',
+    );
+    expect(amtDate.numeroDocumento).toBe('');
+    expect(amtDate.amountFormatted).toBe('1.500');
+    expect(amtDate.amountCurrency).toBe('VES');
+    expect(amtDate.nombresApellidos).toBe('Maria Perez');
+
+    const bigAmt = formatRawAccountText('1.250.000 Bs Banco Mercantil 01050000000000000001 Pedro Gomez');
+    expect(bigAmt.numeroDocumento).toBe('');
+    expect(bigAmt.amountFormatted).toBe('1.250.000');
+    expect(bigAmt.amountCurrency).toBe('VES');
+
+    // 6. Bloque formateado consolidado incluye CI: y \n\nMonto
+    const blockText = buildFormattedAccountBlock({
+      accountNumber: '01340000000000000001',
+      documentNumber: '12263911',
+      holderName: 'Maria de los Angeles Perez',
+      bankName: '0134 BANESCO',
+      accountType: 'Cuenta Corriente',
+      amountText: '50.000 VES',
+    });
+    expect(blockText).toBe(
+      '01340000000000000001\nCI: 12263911\nMaria de los Angeles Perez\n0134 BANESCO\nCuenta Corriente\n\n50.000 VES',
+    );
+
+    // 7. Teléfono sin 0 inicial y Perú Scotiabank con A + CCI 20 dígitos
+    const noZeroPhone = formatRawAccountText('412.123.4567\n15397971\nBNC');
+    expect(noZeroPhone.numeroCuenta).toBe('04121234567');
+    expect(noZeroPhone.banco).toBe('0191 BANCO NACIONAL DE CREDITO');
+
+    const peruCci = formatRawAccountText('Scotiabank\n00912300012345678901\n25211926\nAna Torres');
+    expect(peruCci.pais).toBe('Peru');
+    expect(peruCci.numeroCuenta).toBe('00912300012345678901');
+    expect(peruCci.banco).toBe('SCOTIABANK');
+
+    // 8. Línea invertida con ":" no pierde el número de cuenta
+    const invertedColon = formatRawAccountText('01020395350100077497: cuenta\n12263911\nLuis Diaz');
+    expect(invertedColon.numeroCuenta).toBe('01020395350100077497');
+
+    // 9. Cuenta + Pago Móvil en el mismo párrafo + monto huérfano "\n\n1,5 k": NO crea Bloque #3 y propaga el monto a ambos
+    const userCase = formatRawAccountText(
+      '01020501860000125613\nCédula: 17808628\nRonald León\nBanco Venezuela\nCorriente\nPago movil: 04144345565 \n\n1,5 k',
+    );
+    expect(userCase.detectedBlocks.length).toBe(2);
+    expect(userCase.detectedBlocks[0].pais).toBe('Venezuela');
+    expect(userCase.detectedBlocks[0].numeroCuenta).toBe('01020501860000125613');
+    expect(userCase.detectedBlocks[0].numeroDocumento).toBe('17808628');
+    expect(userCase.detectedBlocks[0].nombresApellidos).toBe('Ronald León');
+    expect(userCase.detectedBlocks[0].banco).toBe('0102 BANCO DE VENEZUELA');
+    expect(userCase.detectedBlocks[0].tipoCuenta).toBe('Cuenta Corriente');
+    expect(userCase.detectedBlocks[0].amountFormatted).toBe('1.500');
+    expect(userCase.detectedBlocks[0].amountCurrency).toBe('CLP');
+
+    expect(userCase.detectedBlocks[1].pais).toBe('VenezuelaPagoMovil');
+    expect(userCase.detectedBlocks[1].numeroCuenta).toBe('04144345565');
+    expect(userCase.detectedBlocks[1].numeroDocumento).toBe('17808628');
+    expect(userCase.detectedBlocks[1].nombresApellidos).toBe('Ronald León');
+    expect(userCase.detectedBlocks[1].banco).toBe('0102 BANCO DE VENEZUELA');
+    expect(userCase.detectedBlocks[1].amountFormatted).toBe('1.500');
+    expect(userCase.detectedBlocks[1].amountCurrency).toBe('CLP');
   });
 
   it('guards decimals=0, formats live input, sorts legacy origin rows, and avoids duplicate bank codes', () => {
